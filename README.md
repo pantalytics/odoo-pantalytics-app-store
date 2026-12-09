@@ -1,0 +1,1 @@
+# odoo-pantalytics-app-store
