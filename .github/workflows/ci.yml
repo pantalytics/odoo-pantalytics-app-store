@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: pipx run ruff check . && pipx run ruff format --check .
+      - run: pipx run ruff==0.15.22 check . && pipx run ruff==0.15.22 format --check .
       - name: Version bump
         if: github.event_name == 'pull_request'
         run: BASE_REF="origin/${{ github.base_ref }}" tools/ci_version_bump.sh
