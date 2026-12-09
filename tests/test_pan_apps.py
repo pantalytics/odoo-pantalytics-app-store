@@ -1,0 +1,295 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Apps in a real Odoo: the store's records, Activate through the platform,
+Update, Automatic updates, the signed check and copies.
+
+The platform is stood in for at `platform.call`, the one door every call
+goes through, and signs with a key made here.
+"""
+
+import base64
+from unittest.mock import patch
+
+from odoo.exceptions import UserError
+from odoo.tests import TransactionCase, tagged
+
+from ..models import platform
+
+KEY = "mp_" + "A" * 52
+ICON = "https://mcp.example.com/admin/static/apps/pan_style_pro.png?v=1"
+
+
+def _app(**over):
+    row = {
+        "key": "style_pro",
+        "module": "pan_style_pro_test",
+        "name": "Style Pro",
+        "summary": "A modern look for Odoo",
+        "icon": ICON,
+        "price": "Free",
+        "state": "available",
+        "error": "",
+        "update_available": False,
+        "updating": False,
+    }
+    row.update(over)
+    return row
+
+
+class FakePlatform:
+    def __init__(self, case):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+        self.case = case
+        self.private = Ed25519PrivateKey.generate()
+        raw = self.private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        self.public = base64.b64encode(raw).decode()
+        self.calls = []
+        self.apps = [_app()]
+        self.auto_update = None
+        self.staging = False
+        self.answers = {}
+
+    def entitlement(self, db_uuid):
+        payload = {
+            "app": "pan_apps",
+            "db_uuid": db_uuid,
+            "status": "active",
+            "staging": self.staging,
+            "valid_until": "2099-01-01T00:00:00+00:00",
+        }
+        signature = base64.b64encode(
+            self.private.sign(platform.canonical_json(payload))
+        ).decode()
+        return {"entitlement": payload, "signature": signature}
+
+    def __call__(self, path, body, key=None, method="POST"):
+        self.calls.append((method, path, body, key))
+        if path in self.answers:
+            return self.answers[path]
+        if path == platform.HEARTBEAT_PATH:
+            return 200, self.entitlement(body["db_uuid"])
+        if path == platform.STATE_PATH:
+            return 200, {"apps": self.apps, "auto_update": self.auto_update}
+        return 200, {"status": "ok"}
+
+    def paths(self):
+        return [path for _m, path, _b, _k in self.calls]
+
+
+@tagged("post_install", "-at_install")
+class TestPanApps(TransactionCase):
+    def setUp(self):
+        super().setUp()
+        self.platform = FakePlatform(self)
+        for target, value in (
+            ("odoo.addons.pan_apps.models.platform.call", self.platform),
+            (
+                "odoo.addons.pan_apps.models.platform.public_key",
+                lambda: self.platform.public,
+            ),
+        ):
+            patcher = patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.Link = self.env["pan.apps.link"]
+        self.Module = self.env["ir.module.module"]
+        self.params = self.env["ir.config_parameter"].sudo()
+        self.uuid = self.params.get_param("database.uuid")
+
+    def _connect(self):
+        self.Link.accept_key(KEY)
+        return self.Link.current()
+
+    def _record(self):
+        return self.Module.search([("name", "=", "pan_style_pro_test")])
+
+    # --- pairing and the signed check ---
+
+    def test_the_key_from_the_build_connects_and_reads_the_store(self):
+        link = self._connect()
+        self.assertEqual(link.status, "active")
+        self.assertFalse(link.staging)
+        self.assertEqual(
+            self.platform.paths(), [platform.HEARTBEAT_PATH, platform.STATE_PATH]
+        )
+        _m, _p, body, key = self.platform.calls[1]
+        self.assertEqual((body, key), ({"db_uuid": self.uuid}, KEY))
+
+    def test_something_that_is_not_a_key_is_refused(self):
+        with self.assertRaises(UserError):
+            self.Link.accept_key("not-a-key")
+
+    def test_an_answer_not_signed_by_pantalytics_is_not_taken(self):
+        self.platform.answers[platform.HEARTBEAT_PATH] = (
+            200,
+            {
+                "entitlement": {
+                    "app": "pan_apps",
+                    "db_uuid": self.uuid,
+                    "staging": True,
+                },
+                "signature": "AAAA",
+            },
+        )
+        link = self._connect()
+        self.assertFalse(link.staging)
+        self.assertIn("not signed", link.last_error)
+
+    def test_a_copy_is_told_so_by_the_platform(self):
+        self.platform.staging = True
+        self._connect()
+        self.assertTrue(self.Link.is_copy())
+
+    def test_a_neutralized_database_is_a_copy(self):
+        self._connect()
+        self.assertFalse(self.Link.is_copy())
+        self.params.set_param("database.is_neutralized", True)
+        self.assertTrue(self.Link.is_copy())
+
+    # --- the store in Apps ---
+
+    def test_an_app_not_here_shows_in_apps_with_the_platforms_words(self):
+        self._connect()
+        record = self._record()
+        self.assertEqual(record.state, "uninstalled")
+        self.assertEqual(record.shortdesc, "Style Pro")
+        self.assertEqual(record.summary, "A modern look for Odoo")
+        self.assertEqual(record.icon, ICON)
+        self.assertTrue(record.application)
+        self.assertEqual(
+            (record.pan_store_key, record.pan_store_state), ("style_pro", "available")
+        )
+
+    def test_a_module_that_is_here_keeps_its_own_record(self):
+        self.platform.apps = [_app(key="mine", module="base_setup", state="installed")]
+        self._connect()
+        base_setup = self.Module.search([("name", "=", "base_setup")])
+        self.assertEqual(base_setup.state, "installed")
+        self.assertNotEqual(base_setup.shortdesc, "Style Pro")
+        self.assertEqual(base_setup.pan_store_state, "installed")
+
+    def test_an_app_the_store_dropped_leaves_apps(self):
+        self._connect()
+        self.platform.apps = []
+        self.Module._pan_sync()
+        self.assertFalse(self._record())
+
+    def test_a_failed_install_shows_why(self):
+        self.platform.apps = [_app(state="failed", error="not in the repository")]
+        self._connect()
+        record = self._record()
+        self.assertEqual(record.pan_store_state, "failed")
+        self.assertEqual(record.pan_store_error, "not in the repository")
+
+    # --- Activate ---
+
+    def test_activate_asks_the_platform_and_shows_installing(self):
+        self._connect()
+        record = self._record()
+        action = record.button_immediate_install()
+        method, path, body, key = self.platform.calls[-1]
+        self.assertEqual((method, path, key), ("POST", platform.INSTALL_PATH, KEY))
+        self.assertEqual(
+            body, {"db_uuid": self.uuid, "app": "style_pro", "auto_update": True}
+        )
+        self.assertEqual(record.state, "uninstalled")
+        self.assertEqual(record.pan_store_state, "installing")
+        self.assertEqual(action["tag"], "display_notification")
+
+    def test_activate_with_automatic_updates_off_says_so(self):
+        self._connect()
+        self.params.set_param("pan_apps.auto_update", "off")
+        self._record().button_immediate_install()
+        self.assertFalse(self.platform.calls[-1][2]["auto_update"])
+
+    def test_a_refusal_reads_as_what_it_means(self):
+        self._connect()
+        self.platform.answers[platform.INSTALL_PATH] = (429, {"status": "limited"})
+        with self.assertRaisesRegex(UserError, "Too many tries"):
+            self._record().button_immediate_install()
+
+    def test_a_copy_installs_nothing(self):
+        self._connect()
+        self.params.set_param("database.is_neutralized", True)
+        calls = len(self.platform.calls)
+        with self.assertRaisesRegex(UserError, "is a copy"):
+            self._record().button_immediate_install()
+        self.assertEqual(len(self.platform.calls), calls)
+
+    def test_odoo_never_marks_a_module_without_code_to_install(self):
+        self._connect()
+        with self.assertRaises(UserError):
+            self._record().button_install()
+        self.assertEqual(self._record().state, "uninstalled")
+
+    def test_not_connected_asks_to_connect(self):
+        self.platform.apps = [_app()]
+        self.Module.sudo().create(
+            {
+                "name": "pan_style_pro_test",
+                "state": "uninstalled",
+                "pan_store_key": "style_pro",
+            }
+        )
+        with self.assertRaisesRegex(UserError, "Connect this Odoo"):
+            self._record().button_immediate_install()
+
+    # --- Update and Automatic updates ---
+
+    def test_update_asks_the_platform(self):
+        self.platform.apps = [
+            _app(
+                key="mine",
+                module="base_setup",
+                state="installed",
+                update_available=True,
+            )
+        ]
+        self._connect()
+        base_setup = self.Module.search([("name", "=", "base_setup")])
+        self.assertTrue(base_setup.pan_update_available)
+        base_setup.action_pan_update()
+        _m, path, body, _k = self.platform.calls[-1]
+        self.assertEqual((path, body["app"]), (platform.UPDATE_PATH, "mine"))
+        self.assertTrue(base_setup.pan_updating)
+
+    def test_turning_automatic_updates_off_tells_the_platform(self):
+        self._connect()
+        settings = self.env["res.config.settings"].create(
+            {"pan_apps_auto_update": False}
+        )
+        settings.execute()
+        method, path, body, _k = self.platform.calls[-1]
+        self.assertEqual((method, path), ("PUT", platform.AUTO_UPDATE_PATH))
+        self.assertEqual(body["enabled"], False)
+        self.assertEqual(self.params.get_param("pan_apps.auto_update"), "off")
+        self.assertFalse(
+            self.env["res.config.settings"].create({}).pan_apps_auto_update
+        )
+
+    def test_a_switch_the_platform_did_not_take_is_not_saved(self):
+        self._connect()
+        self.platform.answers[platform.AUTO_UPDATE_PATH] = (
+            502,
+            {"status": "host_error"},
+        )
+        settings = self.env["res.config.settings"].create(
+            {"pan_apps_auto_update": False}
+        )
+        with self.assertRaises(UserError):
+            settings.execute()
+        self.assertNotEqual(self.params.get_param("pan_apps.auto_update"), "off")
+
+    def test_automatic_updates_is_on_by_default(self):
+        self.assertTrue(self.env["res.config.settings"].create({}).pan_apps_auto_update)
+
+    def test_the_sync_cron_runs_while_something_installs(self):
+        self._connect()
+        self._record().button_immediate_install()
+        before = len(self.platform.calls)
+        self.Module._cron_sync()
+        self.assertEqual(self.platform.paths()[before:], [platform.STATE_PATH])
+        self.Module._cron_sync()
+        # the platform said available again: nothing under way, synced just now
+        self.assertEqual(len(self.platform.calls), before + 1)

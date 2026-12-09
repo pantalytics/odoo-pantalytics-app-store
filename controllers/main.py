@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Where the platform's approval page sends the browser back to: collect the
+key the person just approved, then open Apps."""
+
+from odoo import http
+from odoo.http import request
+
+
+class PanAppsReturn(http.Controller):
+    @http.route("/pan_apps/pantalytics/return", type="http", auth="user")
+    def pantalytics_return(self, **_kwargs):
+        if request.env.user.has_group("base.group_system"):
+            link = request.env["pan.apps.link"].current()
+            if link and link.status == "pending":
+                link.with_user(request.env.user).action_check_approval()
+        return request.redirect("/odoo/apps")

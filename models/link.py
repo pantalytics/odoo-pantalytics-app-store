@@ -1,0 +1,305 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""This database's link to its Pantalytics workspace, the key Apps calls with.
+
+**Pairing.** The platform pairs a new Odoo itself when it builds it: it
+signs in as the admin and calls `accept_key`. After a restore onto another
+database (a new database uuid, so the old key answers `wrong_database`),
+Connect to Pantalytics in Settings pairs it again: the platform's
+approval page opens, and its button back lands on
+`/pan_apps/pantalytics/return`, which collects the key.
+
+**Trust.** One heartbeat a day brings a signed entitlement. It is stored
+only when its Ed25519 signature checks out against the key this module
+ships and its database uuid is this database's. It says `staging` for a
+copy, and a copy installs nothing (`is_copy`): neither does a database Odoo
+neutralized.
+
+**There is one row**, created at the first connect; `current()` is it.
+"""
+
+import json
+import logging
+
+from odoo import _, api, fields, models, release
+from odoo.exceptions import AccessError, UserError
+
+from . import platform
+
+_logger = logging.getLogger(__name__)
+
+STATUS = [
+    ("not_connected", "Not connected"),
+    ("pending", "Waiting for approval"),
+    ("active", "Connected"),
+    ("revoked", "Disconnected at Pantalytics"),
+    ("invalid", "Key refused"),
+]
+
+# What the platform's refusal codes mean to the person who pressed a button.
+REFUSALS = {
+    "staging": "This database is a copy. Install apps on the production database.",
+    "not_hosted": "Pantalytics does not host this Odoo, so it cannot install apps here.",
+    "unknown_app": "Pantalytics does not know this app.",
+    "not_offered": "This app cannot be installed or updated right now. Refresh Apps and try again.",
+    "host_error": "The server this Odoo runs on did not answer. Try again in a minute.",
+    "host_unreachable": "The server this Odoo runs on did not answer. Try again in a minute.",
+    "host_refused": "The server this Odoo runs on refused the request. Mail support@pantalytics.com if it happens again.",
+    "limited": "Too many tries for this app in the last hour. Try again later.",
+    "busy": "Something is already under way for this app. Wait for it to finish.",
+    "too_soon": "Too many requests at once. Try again in a few seconds.",
+    "wrong_database": "The connection to Pantalytics belongs to another database. Connect again in Settings.",
+    "revoked": "Pantalytics disconnected this Odoo. Connect again in Settings.",
+    "invalid": "Pantalytics no longer recognises this Odoo. Connect again in Settings.",
+}
+
+
+class PanAppsLink(models.Model):
+    _name = "pan.apps.link"
+    _description = "Pantalytics Apps connection"
+
+    status = fields.Selection(STATUS, default="not_connected", required=True)
+    key = fields.Char(groups="base.group_system", copy=False)
+    user_code = fields.Char(copy=False)
+    verify_url = fields.Char(copy=False)
+    device_token = fields.Char(groups="base.group_system", copy=False)
+    staging = fields.Boolean(readonly=True, copy=False)
+    valid_until = fields.Datetime(readonly=True, copy=False)
+    entitlement_json = fields.Text(readonly=True, copy=False)
+    last_check = fields.Datetime(readonly=True, copy=False)
+    last_sync = fields.Datetime(readonly=True, copy=False)
+    last_error = fields.Char(readonly=True, copy=False)
+
+    @api.model
+    def current(self):
+        return self.sudo().search([], limit=1)
+
+    @api.model
+    def _db_uuid(self):
+        return self.env["ir.config_parameter"].sudo().get_param("database.uuid", "")
+
+    @api.model
+    def _module_version(self):
+        module = self.env["ir.module.module"].sudo().search([("name", "=", "pan_apps")])
+        return module.latest_version or ""
+
+    @api.model
+    def is_copy(self):
+        """A database Odoo neutralized, or one the platform says is staging."""
+        param = (
+            self.env["ir.config_parameter"].sudo().get_param("database.is_neutralized")
+        )
+        return bool(param) or bool(self.current().staging)
+
+    def _check_admin(self):
+        if not self.env.su and not self.env.user.has_group("base.group_system"):
+            raise AccessError(
+                _("Only an administrator can change the connection to Pantalytics.")
+            )
+
+    # ---- pairing -------------------------------------------------------
+
+    @api.model
+    def action_connect(self):
+        """Ask the platform for a pairing and open its approval page."""
+        self._check_admin()
+        link = self.current() or self.sudo().create({})
+        code, body = self._call(
+            platform.LINK_PREFIX + "/start",
+            {
+                "db_uuid": self._db_uuid(),
+                "odoo_url": self.env["ir.config_parameter"]
+                .sudo()
+                .get_param("web.base.url", ""),
+                "module_version": self._module_version(),
+            },
+        )
+        if code != 200 or body.get("status") != "started":
+            raise UserError(
+                _(
+                    "Pantalytics did not accept the request (HTTP %s). Try again later.",
+                    code,
+                )
+            )
+        link.sudo().write(
+            {
+                "status": "pending",
+                "user_code": body["user_code"],
+                "verify_url": body.get("verify_url_complete") or body["verify_url"],
+                "device_token": body["device_token"],
+                "last_error": False,
+            }
+        )
+        return {"type": "ir.actions.act_url", "url": link.verify_url, "target": "self"}
+
+    def action_check_approval(self):
+        """Collect the key once the pairing is approved."""
+        self.ensure_one()
+        self._check_admin()
+        token = self.sudo().device_token
+        if self.status != "pending" or not token:
+            return False
+        code, body = self._call(platform.LINK_PREFIX + "/poll", {"device_token": token})
+        if body.get("status") == "linked" and body.get("key"):
+            self.accept_key(body["key"])
+            return True
+        if body.get("status") in ("pending", "too_soon"):
+            return False
+        self.sudo().write(
+            {"status": "not_connected", "device_token": False, "user_code": False}
+        )
+        return False
+
+    @api.model
+    def accept_key(self, key):
+        """The platform hands this Odoo its key: at the build, or after a
+        pairing approved in its panel."""
+        self._check_admin()
+        if not isinstance(key, str) or not key.startswith("mp_") or len(key) > 128:
+            raise UserError(_("That is not a Pantalytics installation key."))
+        link = self.current() or self.sudo().create({})
+        link.sudo().write(
+            {
+                "key": key,
+                "status": "active",
+                "user_code": False,
+                "verify_url": False,
+                "device_token": False,
+                "valid_until": False,
+                "last_error": False,
+            }
+        )
+        link._heartbeat_guarded()
+        self.env["ir.module.module"]._pan_sync_guarded()
+        return {"status": link.status, "last_error": link.last_error or ""}
+
+    def action_disconnect(self):
+        self.ensure_one()
+        self._check_admin()
+        self.sudo().write(
+            {
+                "status": "not_connected",
+                "key": False,
+                "staging": False,
+                "valid_until": False,
+                "entitlement_json": False,
+                "last_error": False,
+            }
+        )
+        return True
+
+    # ---- calls ---------------------------------------------------------
+
+    @api.model
+    def _call(self, path, body, key=None, method="POST"):
+        try:
+            return platform.call(path, body, key=key, method=method)
+        except platform.PlatformError as error:
+            raise UserError(str(error)) from error
+
+    def store_call(self, path, body, method="POST"):
+        """One call of the store routes with this database's key. Returns
+        the answer, or raises UserError with what the refusal means."""
+        self.ensure_one()
+        key = self.sudo().key
+        if self.status != "active" or not key:
+            raise UserError(
+                _("Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps.")
+            )
+        code, answer = self._call(
+            path, {"db_uuid": self._db_uuid(), **body}, key=key, method=method
+        )
+        if code == 200:
+            return answer
+        status = answer.get("status") or ""
+        if code == 401:
+            status = "invalid"
+        if status in ("revoked", "invalid", "wrong_database"):
+            self.sudo().write(
+                {"status": "revoked" if status == "revoked" else "invalid"}
+            )
+        message = REFUSALS.get(status) or _("Pantalytics answered HTTP %s.", code)
+        raise UserError(_(message))
+
+    # ---- heartbeat -----------------------------------------------------
+
+    @api.model
+    def _cron_heartbeat(self):
+        link = self.current()
+        if link and link.sudo().key:
+            link._heartbeat_guarded()
+
+    def _heartbeat_guarded(self):
+        try:
+            with self.env.cr.savepoint():
+                self._heartbeat()
+        except Exception as error:  # noqa: BLE001 - recorded, never raised
+            _logger.exception("[Apps] heartbeat failed")
+            self.sudo().write(
+                {"last_check": fields.Datetime.now(), "last_error": str(error)[:250]}
+            )
+
+    def _heartbeat(self):
+        self.ensure_one()
+        key = self.sudo().key
+        if not key:
+            return
+        now = fields.Datetime.now()
+        code, body = self._call(
+            platform.HEARTBEAT_PATH,
+            {
+                "db_uuid": self._db_uuid(),
+                "module_version": self._module_version(),
+                "odoo_version": release.major_version,
+            },
+            key=key,
+        )
+        if code in (401, 403):
+            status = body.get("status") or "invalid"
+            self.sudo().write(
+                {
+                    "status": "revoked" if status == "revoked" else "invalid",
+                    "last_check": now,
+                    "last_error": REFUSALS.get(status, REFUSALS["invalid"]),
+                }
+            )
+            return
+        if code != 200:
+            self.sudo().write(
+                {
+                    "last_check": now,
+                    "last_error": _("Heartbeat failed (HTTP %s).", code),
+                }
+            )
+            return
+        payload = body.get("entitlement") or {}
+        if not platform.verify_signature(
+            payload, body.get("signature"), platform.public_key()
+        ):
+            self.sudo().write(
+                {
+                    "last_check": now,
+                    "last_error": _("The answer was not signed by Pantalytics."),
+                }
+            )
+            return
+        if (
+            payload.get("db_uuid") != self._db_uuid()
+            or payload.get("app") != "pan_apps"
+        ):
+            self.sudo().write(
+                {
+                    "last_check": now,
+                    "last_error": _("The answer was for another database."),
+                }
+            )
+            return
+        self.sudo().write(
+            {
+                "status": "revoked" if payload.get("status") == "revoked" else "active",
+                "staging": bool(payload.get("staging")),
+                "valid_until": platform.naive_utc(payload.get("valid_until")),
+                "entitlement_json": json.dumps(payload, sort_keys=True),
+                "last_check": now,
+                "last_error": False,
+            }
+        )
