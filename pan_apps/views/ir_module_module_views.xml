@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="module_view_kanban" model="ir.ui.view">
+        <field name="name">Apps Kanban: Pantalytics apps</field>
+        <field name="model">ir.module.module</field>
+        <field name="inherit_id" ref="base.module_view_kanban"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='application']" position="after">
+                <field name="pan_store_key"/>
+                <field name="pan_store_state"/>
+                <field name="pan_store_error"/>
+                <field name="pan_update_available"/>
+                <field name="pan_updating"/>
+            </xpath>
+            <xpath expr="//footer/button[@name='button_immediate_install']" position="attributes">
+                <attribute name="invisible">state != 'uninstalled' or pan_store_state == 'installing'</attribute>
+            </xpath>
+            <xpath expr="//footer/button[@name='button_immediate_install']" position="after">
+                <button invisible="state != 'uninstalled' or pan_store_state != 'installing'" class="btn btn-sm btn-secondary" disabled="1">Installing</button>
+                <button type="object" name="action_pan_update" class="btn btn-primary btn-sm" invisible="state != 'installed' or not pan_update_available or pan_updating" groups="base.group_system">Update</button>
+                <button invisible="not pan_updating" class="btn btn-sm btn-secondary" disabled="1">Updating</button>
+            </xpath>
+            <xpath expr="//footer" position="before">
+                <p t-if="record.pan_store_error.raw_value and record.pan_store_state.raw_value == 'failed'" class="text-danger small my-1 lh-sm pan_apps_error">
+                    <field name="pan_store_error"/>
+                </p>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="module_form" model="ir.ui.view">
+        <field name="name">Module form: Pantalytics apps</field>
+        <field name="model">ir.module.module</field>
+        <field name="inherit_id" ref="base.module_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='button_immediate_install']" position="after">
+                <field name="pan_store_state" invisible="1"/>
+                <field name="pan_update_available" invisible="1"/>
+                <field name="pan_updating" invisible="1"/>
+                <button name="action_pan_update" string="Update" type="object" class="btn btn-primary me-1" invisible="state != 'installed' or not pan_update_available or pan_updating" groups="base.group_system"/>
+            </xpath>
+            <xpath expr="//sheet" position="before">
+                <div class="alert alert-danger mb-0" role="alert" invisible="pan_store_state != 'failed'">
+                    <field name="pan_store_error" readonly="1"/>
+                </div>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Where the Pantalytics platform is, the key it signs with, and the one
+POST every call makes. Pure: no model, no environment of Odoo's.
+
+The platform side is `mcp_server_odoo_admin/apps/pan_apps.py` in
+pantalytics/odoo-mcp-pro-admin. The agent on this server is never called:
+this module holds no credential of it.
+"""
+
+import base64
+import ipaddress
+import json
+import logging
+import os
+from datetime import UTC, datetime
+from urllib.parse import urlparse
+
+import requests
+
+_logger = logging.getLogger(__name__)
+
+SERVER_URL = "https://mcp.pantalytics.com"
+# The verifying half of the key Pantalytics signs entitlements with, the one
+# every paired app pins. It can only check a signature.
+PUBLIC_KEY = "ZWLGGpks2iRjFguGsGlhpDl64ekFiDCM7L/O/g3xK/8="
+
+ENV_URL = "PAN_APPS_SERVER_URL"
+ENV_PUBLIC_KEY = "PAN_APPS_PUBLIC_KEY"
+
+LINK_PREFIX = "/api/v1/apps/link"
+HEARTBEAT_PATH = "/api/v1/apps/heartbeat"
+STATE_PATH = "/api/v1/apps/state"
+INSTALL_PATH = "/api/v1/apps/install"
+UPDATE_PATH = "/api/v1/apps/update"
+AUTO_UPDATE_PATH = "/api/v1/apps/auto_update"
+TIMEOUT = 20
+
+
+class PlatformError(Exception):
+    """The platform could not be asked: a wrong stand-in address, or no
+    answer at all. The text says which, for the person reading Settings."""
+
+
+def _local(host):
+    if host in ("localhost", "host.docker.internal"):
+        return True
+    try:
+        address = ipaddress.ip_address(host or "")
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_private
+
+
+def server_url():
+    """Pantalytics, or a stand-in a test names in the environment. A
+    stand-in is announced on every call so it never passes unnoticed, and
+    must be https unless it is this machine or a private address."""
+    override = (os.environ.get(ENV_URL) or "").strip()
+    if not override:
+        return SERVER_URL
+    parsed = urlparse(override)
+    if parsed.scheme not in ("http", "https") or (
+        parsed.scheme == "http" and not _local(parsed.hostname)
+    ):
+        raise PlatformError(
+            f"{ENV_URL} must be an https URL (http only for a local address); "
+            f"it is {override!r}."
+        )
+    _logger.warning(
+        "[Apps] the platform is %s, not Pantalytics (%s)", override, ENV_URL
+    )
+    return override.rstrip("/")
+
+
+def public_key():
+    override = (os.environ.get(ENV_PUBLIC_KEY) or "").strip()
+    if not override:
+        return PUBLIC_KEY
+    _logger.warning("[Apps] entitlements are checked against %s", ENV_PUBLIC_KEY)
+    return override
+
+
+def call(path, body, key=None, method="POST"):
+    """(status code, JSON body) of one call. Never follows a redirect: the
+    key goes to the platform's address and nowhere else."""
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    try:
+        response = requests.request(
+            method,
+            server_url() + path,
+            json=body,
+            headers=headers,
+            timeout=TIMEOUT,
+            allow_redirects=False,
+        )
+    except requests.RequestException as error:
+        raise PlatformError(f"Pantalytics did not answer: {error}") from error
+    try:
+        answer = response.json()
+    except ValueError:
+        answer = {}
+    return response.status_code, answer if isinstance(answer, dict) else {}
+
+
+def canonical_json(payload):
+    """The bytes the platform signed (its apps/signing.py)."""
+    return json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+
+
+def verify_signature(payload, signature_b64, public_key_b64):
+    """True only for a payload the platform signed. Any doubt is a no."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    if not public_key_b64 or not signature_b64:
+        return False
+    try:
+        key = Ed25519PublicKey.from_public_bytes(base64.b64decode(public_key_b64))
+        key.verify(base64.b64decode(signature_b64), canonical_json(payload))
+    except (InvalidSignature, ValueError, TypeError):
+        return False
+    return True
+
+
+def naive_utc(iso_value):
+    if not iso_value:
+        return False
+    value = datetime.fromisoformat(iso_value)
+    if value.tzinfo:
+        value = value.astimezone(UTC).replace(tzinfo=None)
+    return value
