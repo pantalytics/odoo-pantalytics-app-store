@@ -1,0 +1,33 @@
+# odoo-pantalytics-app-store
+
+The Pantalytics App Store inside Odoo: the module `pan_apps`. Its platform
+side (pairing, the store's catalog, install and update through the hosting
+agent) lives in `pantalytics/odoo-mcp-pro-admin`: `apps/pan_apps.py`,
+`apps/pan_apps_store.py` and `hosting_agent/`. A change to what the module
+sends or expects is a change in both repositories.
+
+## Checks
+
+```bash
+tools/ci_test.sh                                  # the module's tests in a real Odoo
+BASE_REF=origin/main tools/ci_version_bump.sh     # version bump on a change
+pipx run ruff check . && pipx run ruff format --check .   # or any ruff
+```
+
+Behind a registry rate limit, point the images elsewhere:
+`ODOO_IMAGE=mirror.gcr.io/library/odoo:19.0 PG_IMAGE=mirror.gcr.io/library/postgres:16`.
+
+## Upgrades run next to live crons
+
+- Bump `version` in `pan_apps/__manifest__.py` on every change to the module.
+  Without a higher version no host runs `-u`.
+- A new stored field with a default on a table a cron writes: create the
+  column in a pre-migrate (`ALTER TABLE t ADD COLUMN IF NOT EXISTS c <type>
+  DEFAULT <value>`).
+
+Full rule: vault `💻 Product/Odoo/Technical/Custom module conventies.md`.
+
+## Conventions
+
+- English for code, commits and docs. No em-dashes in user-facing text.
+- Public repository: no customer names, addresses or other PII.

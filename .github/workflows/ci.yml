@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "19.0"]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: pipx run ruff==0.15.22 check . && pipx run ruff==0.15.22 format --check .
+      - name: Version bump
+        if: github.event_name == 'pull_request'
+        run: BASE_REF="origin/${{ github.base_ref }}" tools/ci_version_bump.sh
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/ci_test.sh
