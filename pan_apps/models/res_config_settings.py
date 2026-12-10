@@ -42,14 +42,14 @@ class ResConfigSettings(models.TransientModel):
     @api.model
     def get_values(self):
         res = super().get_values()
-        value = self.env["ir.config_parameter"].sudo().get_param(PARAM, "on")
+        value = self.env["ir.config_parameter"].sudo().get_str(PARAM, "on")
         res["pan_apps_auto_update"] = value != "off"
         return res
 
     def set_values(self):
         super().set_values()
         params = self.env["ir.config_parameter"].sudo()
-        was = params.get_param(PARAM, "on") != "off"
+        was = params.get_str(PARAM, "on") != "off"
         want = bool(self.pan_apps_auto_update)
         if was == want:
             return
@@ -65,7 +65,7 @@ class ResConfigSettings(models.TransientModel):
                     "Connect this Odoo to Pantalytics before turning off Automatic updates."
                 )
             )
-        params.set_param(PARAM, "on" if want else "off")
+        params.set_str(PARAM, "on" if want else "off")
 
     def action_pan_apps_connect(self):
         return self.env["pan.apps.link"].action_connect()

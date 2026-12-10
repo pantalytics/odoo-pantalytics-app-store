@@ -150,7 +150,7 @@ class TestCarried(test_pan_apps.PanAppsCase):
         self.apps = {"mail_pro": self._signed(self._mail_pro())}
         link = self._heartbeat()
         self.assertFalse(self.Link.entitlement("mail_pro")["staging"])
-        self.params.set_param("database.is_neutralized", True)
+        self.params.set_bool("database.is_neutralized", True)
         self.assertTrue(self.Link.entitlement("mail_pro")["staging"])
         link.action_disconnect()
         self.assertIsNone(self.Link.entitlement("mail_pro"))

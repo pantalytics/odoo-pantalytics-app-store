@@ -74,7 +74,7 @@ class IrModuleModule(models.Model):
         auto = answer.get("auto_update")
         if isinstance(auto, bool):
             params = self.env["ir.config_parameter"].sudo()
-            params.set_param("pan_apps.auto_update", "on" if auto else "off")
+            params.set_str("pan_apps.auto_update", "on" if auto else "off")
         seen = set()
         Module = self.sudo()
         for app in answer.get("apps") or []:
@@ -166,9 +166,7 @@ class IrModuleModule(models.Model):
         self._pan_refuse_on_copy()
         link = self._pan_link()
         auto = (
-            self.env["ir.config_parameter"]
-            .sudo()
-            .get_param("pan_apps.auto_update", "on")
+            self.env["ir.config_parameter"].sudo().get_str("pan_apps.auto_update", "on")
             != "off"
         )
         for module in self:

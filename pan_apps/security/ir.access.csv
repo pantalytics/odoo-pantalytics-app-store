@@ -1,0 +1,5 @@
+id,name,model_id,group_id/id,operation,domain
+access_pan_apps_link_admin,pan.apps.link admin,pan.apps.link,base.group_system,cru,
+access_pan_apps_idea_admin,pan.apps.idea admin,pan.apps.idea,base.group_system,r,
+access_pan_apps_idea_propose_admin,pan.apps.idea.propose admin,pan.apps.idea.propose,base.group_system,crud,
+access_pan_apps_entitlement_admin,pan.apps.entitlement admin,pan.apps.entitlement,base.group_system,r,

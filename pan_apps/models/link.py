@@ -75,7 +75,7 @@ class PanAppsLink(models.Model):
 
     @api.model
     def _db_uuid(self):
-        return self.env["ir.config_parameter"].sudo().get_param("database.uuid", "")
+        return self.env["ir.config_parameter"].sudo().get_str("database.uuid", "")
 
     @api.model
     def _module_version(self):
@@ -86,7 +86,7 @@ class PanAppsLink(models.Model):
     def is_copy(self):
         """A database Odoo neutralized, or one the platform says is staging."""
         param = (
-            self.env["ir.config_parameter"].sudo().get_param("database.is_neutralized")
+            self.env["ir.config_parameter"].sudo().get_bool("database.is_neutralized")
         )
         return bool(param) or bool(self.current().staging)
 
@@ -109,7 +109,7 @@ class PanAppsLink(models.Model):
                 "db_uuid": self._db_uuid(),
                 "odoo_url": self.env["ir.config_parameter"]
                 .sudo()
-                .get_param("web.base.url", ""),
+                .get_str("web.base.url", ""),
                 "module_version": self._module_version(),
             },
         )
