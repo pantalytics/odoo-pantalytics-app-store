@@ -251,15 +251,14 @@ class PanAppsLink(models.Model):
         if not key:
             return
         now = fields.Datetime.now()
-        code, body = self._call(
-            platform.HEARTBEAT_PATH,
+        sent = self._heartbeat_body(
             {
                 "db_uuid": self._db_uuid(),
                 "module_version": self._module_version(),
                 "odoo_version": release.major_version,
-            },
-            key=key,
+            }
         )
+        code, body = self._call(platform.HEARTBEAT_PATH, sent, key=key)
         if code in (401, 403):
             status = body.get("status") or "invalid"
             self.sudo().write(
@@ -310,3 +309,11 @@ class PanAppsLink(models.Model):
                 "last_error": False,
             }
         )
+        self._heartbeat_answered(sent, body)
+
+    def _heartbeat_body(self, body):
+        """What the heartbeat sends; link_carried.py adds the other apps."""
+        return body
+
+    def _heartbeat_answered(self, sent, answer):
+        """The platform's answer, once pan_apps' own entitlement checked out."""

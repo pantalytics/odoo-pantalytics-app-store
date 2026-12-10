@@ -2,3 +2,4 @@ id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_pan_apps_link_admin,pan.apps.link admin,model_pan_apps_link,base.group_system,1,1,1,0
 access_pan_apps_idea_admin,pan.apps.idea admin,model_pan_apps_idea,base.group_system,1,0,0,0
 access_pan_apps_idea_propose_admin,pan.apps.idea.propose admin,model_pan_apps_idea_propose,base.group_system,1,1,1,1
+access_pan_apps_entitlement_admin,pan.apps.entitlement admin,model_pan_apps_entitlement,base.group_system,1,0,0,0
