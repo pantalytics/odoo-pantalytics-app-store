@@ -10,6 +10,10 @@ It runs on Odoo instances hosted by Pantalytics, where the server can fetch
 code. Pairing with your Pantalytics account happens when the instance is
 built.
 
+Apps > Ideas is where your workspace proposes features for the apps every
+Pantalytics customer shares, and spends its one vote a week. Each month
+the three ideas with the most votes are built. Only administrators see it.
+
 ## Layout
 
 | Path | What it is |
