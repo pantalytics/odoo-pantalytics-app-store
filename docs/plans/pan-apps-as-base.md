@@ -14,8 +14,13 @@ Every Pantalytics app depends on it, Mail Pro first. It does:
 - **Entitlement and billing**: the signed answer says per app what this
   database may do (plan, limits, valid until). The platform decides and
   bills. The app only reads the answer.
-- **Store**: install and update, where Pantalytics hosts the server. This is
-  the part it does today.
+- **The app store**: Pantalytics apps are installed and updated from Odoo's
+  own Apps menu, next to Odoo's apps. There is no separate store page and
+  no install step on our website. Where Pantalytics hosts the server, Install
+  fetches the code and installs it in one step. Elsewhere (Odoo.sh,
+  self-hosted) the Apps entry says where the code comes from: the Odoo Apps
+  store or the git repository. That is the one way to get an app, and every
+  setup route starts there.
 
 Done when Mail Pro has no pairing, heartbeat or entitlement code of its own,
 reads its entitlement from `pan_apps`, and a database that was paired through
@@ -85,6 +90,9 @@ which billing needs.
 
 ## Decisions (Rutger, 2026-12-10)
 
+- pan_apps is both things at once: the base every app depends on, and the
+  app store inside Odoo. Apps are installed from Odoo's Apps menu, not from
+  a separate store.
 - pan_apps is licensed LGPL-3.
 - One key per database, not one per app.
 - A database pays per app. The platform decides and bills, and the module
