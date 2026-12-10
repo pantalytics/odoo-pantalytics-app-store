@@ -10,6 +10,7 @@
                     <button name="action_refresh" type="object" string="Refresh" display="always"/>
                 </header>
                 <field name="title"/>
+                <field name="about_label"/>
                 <field name="state" widget="badge"
                        decoration-info="state in ('proposed', 'voting')"
                        decoration-warning="state in ('planned', 'building', 'testing')"
@@ -47,8 +48,10 @@
                             <field name="proposed_here" invisible="not proposed_here"/>
                         </group>
                         <group>
+                            <field name="about_label"/>
                             <field name="proposed_at"/>
                             <field name="answer" invisible="not answer"/>
+                            <field name="upstream_url" widget="url" invisible="not upstream_url"/>
                             <field name="answer_due" invisible="answer"/>
                         </group>
                     </group>
@@ -73,10 +76,17 @@
         <field name="arch" type="xml">
             <search string="Ideas">
                 <field name="title"/>
+                <field name="about_label"/>
                 <filter name="open" string="Open to votes" domain="[('state', 'in', ('proposed', 'voting'))]"/>
                 <filter name="mine" string="Proposed by your workspace" domain="[('proposed_here', '=', True)]"/>
+                <separator/>
+                <filter name="about_app" string="About an app" domain="[('about', '!=', False), ('about', 'not in', ('new_app', 'odoo_community'))]"/>
+                <filter name="about_new" string="Something new" domain="[('about', '=', 'new_app')]"/>
+                <filter name="about_odoo" string="Odoo itself" domain="[('about', '=', 'odoo_community')]"/>
+                <filter name="about_none" string="Not sorted" domain="[('about', '=', False)]"/>
                 <group>
                     <filter name="by_state" string="State" context="{'group_by': 'state'}"/>
+                    <filter name="by_about" string="About" context="{'group_by': 'about_label'}"/>
                 </group>
             </search>
         </field>
@@ -123,6 +133,7 @@
                     </list>
                 </field>
                 <group>
+                    <field name="about" widget="radio"/>
                     <field name="title" placeholder="Payslips for part-timers"/>
                     <field name="problem" placeholder="What is hard today, and for whom?"/>
                 </group>

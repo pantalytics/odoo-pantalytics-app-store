@@ -1,26 +1,48 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The Propose dialog of Apps > Ideas.
 
-A title and the problem in plain words. The platform answers a title close
+What the idea is about (an app installed from the store, something new,
+or Odoo itself), a title and the problem in plain words. The platform answers a title close
 to an idea still open to votes with that idea and makes nothing: the dialog
 then shows it and asks whether this one is different. Voting on the
 existing idea is usually the better move, so that is said first.
 """
 
-from odoo import _, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from . import platform
+from .idea import COMMUNITY, NEW_APP
 
 
 class PanAppsIdeaPropose(models.TransientModel):
     _name = "pan.apps.idea.propose"
     _description = "Propose an idea for a Pantalytics app"
 
+    about = fields.Selection(
+        "_about_selection",
+        required=True,
+        help="One of your apps, something no app does yet, or Odoo itself",
+    )
     title = fields.Char(required=True)
     problem = fields.Text(required=True)
     similar_ids = fields.Many2many("pan.apps.idea", string="Similar ideas")
     asked = fields.Boolean()
+
+    @api.model
+    def _about_selection(self):
+        """The Pantalytics apps installed here, as the store last said, then
+        something new and Odoo itself."""
+        apps = (
+            self.env["ir.module.module"]
+            .sudo()
+            .search(
+                [("pan_store_key", "!=", False), ("state", "=", "installed")],
+                order="shortdesc",
+            )
+        )
+        own = [(m.pan_store_key, m.shortdesc or m.name) for m in apps]
+        return own + [(NEW_APP, _("Something new")), (COMMUNITY, _("Odoo itself"))]
 
     def action_propose(self):
         return self._propose(even_if_similar=False)
@@ -35,6 +57,7 @@ class PanAppsIdeaPropose(models.TransientModel):
         answer = Idea._pan_call(
             platform.IDEAS_PROPOSE_PATH,
             {
+                "about": self.about or "",
                 "title": self.title or "",
                 "problem": self.problem or "",
                 "login": self.env.user.login,

@@ -62,6 +62,7 @@ class IdeasPlatform(FakePlatform):
                 state="proposed",
                 votes=0,
                 proposed_by_your_workspace=True,
+                about=body.get("about"),
             )
             self.ideas.append(new)
             return 200, {"proposed": True, "idea": new, "similar": close}
@@ -156,7 +157,11 @@ class TestIdeas(TransactionCase):
     def test_propose_makes_the_idea_and_opens_it(self):
         self.Idea.action_open()
         wizard = self.env["pan.apps.idea.propose"].create(
-            {"title": "Dutch payroll export", "problem": "For the accountant."}
+            {
+                "about": "new_app",
+                "title": "Dutch payroll export",
+                "problem": "For the accountant.",
+            }
         )
         action = wizard.action_propose()
         _m, path, body, _k = self.platform.calls[-2]
@@ -170,7 +175,11 @@ class TestIdeas(TransactionCase):
     def test_a_close_idea_is_shown_and_asked_about_before_anything_is_made(self):
         self.Idea.action_open()
         wizard = self.env["pan.apps.idea.propose"].create(
-            {"title": "Payslips for part timers", "problem": "Ours."}
+            {
+                "about": "new_app",
+                "title": "Payslips for part timers",
+                "problem": "Ours.",
+            }
         )
         action = wizard.action_propose()
         self.assertEqual(
@@ -194,7 +203,7 @@ class TestIdeas(TransactionCase):
     def test_a_refused_proposal_shows_the_sentence(self):
         self.platform.answers[platform.IDEAS_PROPOSE_PATH] = (422, {"status": "title"})
         wizard = self.env["pan.apps.idea.propose"].create(
-            {"title": "Pay", "problem": "x"}
+            {"about": "new_app", "title": "Pay", "problem": "x"}
         )
         with self.assertRaisesRegex(UserError, "5 to 120 characters"):
             wizard.action_propose()
@@ -215,3 +224,113 @@ class TestIdeas(TransactionCase):
         self.assertEqual(len(self.platform.calls), calls)
         self.Idea.action_open()
         self.assertEqual(self._last()[1], platform.IDEAS_LIST_PATH)
+
+    # --- what an idea is about ---
+
+    def _store_app(self, state="installed"):
+        """A Pantalytics app the store installed here."""
+        return self.env["ir.module.module"].create(
+            {
+                "name": "pan_style_pro_test",
+                "shortdesc": "Style Pro",
+                "state": state,
+                "pan_store_key": "style_pro",
+            }
+        )
+
+    def test_about_offers_installed_store_apps_something_new_and_odoo(self):
+        self._store_app()
+        self.env["ir.module.module"].create(
+            {
+                "name": "pan_not_here_test",
+                "shortdesc": "Not here",
+                "state": "uninstalled",
+                "pan_store_key": "not_here",
+            }
+        )
+        Wizard = self.env["pan.apps.idea.propose"]
+        choices = Wizard._fields["about"]._description_selection(self.env)
+        self.assertEqual(
+            choices,
+            [
+                ("style_pro", "Style Pro"),
+                ("new_app", "Something new"),
+                ("odoo_community", "Odoo itself"),
+            ],
+        )
+
+    def test_propose_sends_about(self):
+        self._store_app()
+        self.Idea.action_open()
+        wizard = self.env["pan.apps.idea.propose"].create(
+            {"about": "style_pro", "title": "Darker sidebar", "problem": "Too bright."}
+        )
+        wizard.action_propose()
+        self.assertEqual(self._last_propose()["about"], "style_pro")
+        new = self.Idea.search([("title", "=", "Darker sidebar")])
+        self.assertEqual(new.about, "style_pro")
+
+    def test_the_list_shows_about_and_not_sorted_for_older_ideas(self):
+        self.platform.ideas += [
+            _idea(2, "Faster kanban", about="odoo_community"),
+            _idea(3, "Fleet tyres", about="new_app", about_label="A new app"),
+            _idea(
+                4,
+                "Upstream thing",
+                about="odoo_community",
+                about_label="Odoo Community",
+                answer="upstream",
+                upstream_url="https://github.com/odoo/odoo/issues/1",
+            ),
+        ]
+        self.Idea.action_open()
+        by_id = {i.idea_id: i for i in self.Idea.search([])}
+        self.assertEqual(by_id[1].about_label, "Not sorted")
+        self.assertFalse(by_id[1].about)
+        self.assertEqual(by_id[2].about_label, "Odoo itself")
+        self.assertEqual(by_id[3].about_label, "A new app")
+        self.assertEqual(by_id[4].answer, "upstream")
+        self.assertEqual(by_id[4].upstream_url, "https://github.com/odoo/odoo/issues/1")
+
+    def test_the_list_filters_and_groups_by_about(self):
+        self.platform.ideas += [
+            _idea(2, "Faster kanban", about="odoo_community"),
+            _idea(3, "Darker sidebar", about="style_pro", about_label="Style Pro"),
+        ]
+        self.Idea.action_open()
+        search = self.env.ref("pan_apps.pan_apps_idea_view_search")
+        arch = search.arch
+        for name in ("about_app", "about_new", "about_odoo", "about_none", "by_about"):
+            self.assertIn(f'name="{name}"', arch)
+        self.assertIn(
+            'name="about_label"', self.env.ref("pan_apps.pan_apps_idea_view_list").arch
+        )
+        odoo = self.Idea.search([("about", "=", "odoo_community")])
+        self.assertEqual(odoo.mapped("idea_id"), [2])
+        apps = self.Idea.search(
+            [("about", "!=", False), ("about", "not in", ("new_app", "odoo_community"))]
+        )
+        self.assertEqual(apps.mapped("idea_id"), [3])
+        self.assertEqual(
+            self.Idea.search([("about", "=", False)]).mapped("idea_id"), [1]
+        )
+        groups = self.Idea._read_group([], ["about_label"], ["__count"])
+        self.assertEqual(
+            sorted(label for label, _count in groups),
+            ["Not sorted", "Odoo itself", "Style Pro"],
+        )
+
+    def test_suggest_an_idea_on_a_store_app_opens_the_dialog_prefilled(self):
+        module = self._store_app()
+        action = module.action_pan_suggest_idea()
+        self.assertEqual(action["res_model"], "pan.apps.idea.propose")
+        self.assertEqual(action["context"]["default_about"], "style_pro")
+        wizard = (
+            self.env["pan.apps.idea.propose"]
+            .with_context(**action["context"])
+            .create({"title": "Darker sidebar", "problem": "Too bright."})
+        )
+        self.assertEqual(wizard.about, "style_pro")
+        form = self.env.ref("pan_apps.module_form").arch
+        self.assertIn('name="action_pan_suggest_idea"', form)
+        self.assertIn("Suggest an idea", form)

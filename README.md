@@ -14,6 +14,12 @@ Apps > Ideas is where your workspace proposes features for the apps every
 Pantalytics customer shares, and spends its one vote a week. Each month
 the three ideas with the most votes are built. Only administrators see it.
 
+Every idea says what it is about: one of your Pantalytics apps, something
+no app does yet, or Odoo itself. Suggest an idea on an app's page in Apps
+opens the same dialog with that app picked. Ideas about Odoo itself are
+passed on to the Odoo Community project as an issue, and the idea then
+links to it.
+
 ## Layout
 
 | Path | What it is |

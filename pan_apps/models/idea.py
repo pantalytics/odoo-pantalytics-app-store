@@ -30,7 +30,16 @@ STATES = [
     ("live", "Live"),
     ("declined", "Declined"),
 ]
-ANSWERS = [("planned", "Planned"), ("later", "Later"), ("declined", "No")]
+ANSWERS = [
+    ("planned", "Planned"),
+    ("later", "Later"),
+    ("declined", "No"),
+    ("upstream", "Passed to Odoo Community"),
+]
+# What an idea is about besides one of our apps (an app's key from the store).
+NEW_APP, COMMUNITY = "new_app", "odoo_community"
+ABOUT_OTHERS = [(NEW_APP, "Something new"), (COMMUNITY, "Odoo itself")]
+NOT_SORTED = "Not sorted"
 OPEN = ("proposed", "voting")
 
 # What the platform's refusals mean on this screen. The store's own
@@ -38,6 +47,7 @@ OPEN = ("proposed", "voting")
 REFUSALS = {
     "title": "Give the idea a title of 5 to 120 characters.",
     "problem": "Describe the problem in plain words, in at most 4000 characters.",
+    "about": "Choose what the idea is about: one of your apps, something new, or Odoo itself.",
     "login": "Pantalytics could not tell who you are in this Odoo. Log in again and retry.",
     "no_idea": "This idea is no longer there. Open Ideas again to see the list.",
     "closed": "Voting on this idea has closed.",
@@ -65,6 +75,11 @@ class PanAppsIdea(models.Model):
     spec = fields.Text("What will be built", readonly=True)
     decline_reason = fields.Text("Why not", readonly=True)
     proposed_at = fields.Date(readonly=True)
+    about = fields.Char(
+        "About (code)", readonly=True, help="An app's key, new_app or odoo_community"
+    )
+    about_label = fields.Char("About", readonly=True)
+    upstream_url = fields.Char("Odoo Community issue", readonly=True)
     proposed_here = fields.Boolean("Proposed by your workspace", readonly=True)
     voted_for = fields.Boolean("Your vote this week", readonly=True)
     can_vote = fields.Boolean(compute="_compute_can_vote")
@@ -110,6 +125,9 @@ class PanAppsIdea(models.Model):
                 "spec": row.get("spec") or False,
                 "decline_reason": row.get("decline_reason") or False,
                 "proposed_at": row.get("proposed_at") or False,
+                "about": row.get("about") or False,
+                "about_label": self._about_label(row),
+                "upstream_url": self._upstream_url(row.get("upstream_url")),
                 "proposed_here": bool(row.get("proposed_by_your_workspace")),
                 "voted_for": voted == idea_id,
             }
@@ -119,6 +137,21 @@ class PanAppsIdea(models.Model):
             else:
                 Idea.create(vals)
         Idea.search([("idea_id", "not in", list(seen))]).unlink()
+
+    @api.model
+    def _about_label(self, row):
+        """The platform's words for what an idea is about, ours when it
+        sends none, and Not sorted for an idea from before."""
+        if row.get("about_label"):
+            return row["about_label"]
+        return dict(ABOUT_OTHERS).get(row.get("about"), row.get("about") or NOT_SORTED)
+
+    @api.model
+    def _upstream_url(self, url):
+        """Only a GitHub address is shown as a link."""
+        if isinstance(url, str) and url.startswith("https://github.com/"):
+            return url
+        return False
 
     @api.model
     def action_open(self):
@@ -172,4 +205,5 @@ class PanAppsIdea(models.Model):
             "res_model": "pan.apps.idea.propose",
             "view_mode": "form",
             "target": "new",
+            "context": {"default_about": self.env.context.get("default_about")},
         }
