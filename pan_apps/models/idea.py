@@ -140,11 +140,15 @@ class PanAppsIdea(models.Model):
 
     @api.model
     def _about_label(self, row):
-        """The platform's words for what an idea is about, ours when it
-        sends none, and Not sorted for an idea from before."""
+        """Our own words for something new and Odoo itself, so the column
+        and the filters say the same; the platform's for an app (its name);
+        Not sorted for an idea from before."""
+        ours = dict(ABOUT_OTHERS).get(row.get("about"))
+        if ours:
+            return ours
         if row.get("about_label"):
             return row["about_label"]
-        return dict(ABOUT_OTHERS).get(row.get("about"), row.get("about") or NOT_SORTED)
+        return row.get("about") or NOT_SORTED
 
     @api.model
     def _upstream_url(self, url):

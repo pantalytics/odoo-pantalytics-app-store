@@ -288,7 +288,9 @@ class TestIdeas(TransactionCase):
         self.assertEqual(by_id[1].about_label, "Not sorted")
         self.assertFalse(by_id[1].about)
         self.assertEqual(by_id[2].about_label, "Odoo itself")
-        self.assertEqual(by_id[3].about_label, "A new app")
+        # The platform's own words for these two give way to the filters'.
+        self.assertEqual(by_id[3].about_label, "Something new")
+        self.assertEqual(by_id[4].about_label, "Odoo itself")
         self.assertEqual(by_id[4].answer, "upstream")
         self.assertEqual(by_id[4].upstream_url, "https://github.com/odoo/odoo/issues/1")
 
