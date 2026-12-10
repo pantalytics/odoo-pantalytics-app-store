@@ -1,11 +1,11 @@
 {
     "name": "Pantalytics Apps",
     "summary": "Install and update Pantalytics apps from Odoo's own Apps, and propose and vote on ideas for them",
-    "version": "19.0.1.4.0",
+    "version": "19.0.1.5.0",
     "category": "Hidden",
     "author": "Pantalytics",
     "website": "https://pantalytics.com",
-    "license": "AGPL-3",
+    "license": "LGPL-3",
     "depends": ["base", "web", "base_setup"],
     "external_dependencies": {"python": ["cryptography", "requests"]},
     "data": [

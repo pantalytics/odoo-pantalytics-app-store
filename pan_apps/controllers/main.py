@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Where the platform's approval page sends the browser back to: collect the
 key the person just approved, then open Apps."""
 

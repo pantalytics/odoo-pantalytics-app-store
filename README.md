@@ -29,4 +29,6 @@ what servers install from. A release is a PR from `main` into `19.0`.
 
 ## License
 
-AGPL-3.0. See `LICENSE`.
+LGPL-3.0. See `LICENSE`. LGPL rather than AGPL so that apps under another
+licence can depend on `pan_apps` (decided 2026-12-10,
+`docs/plans/pan-apps-as-base.md`).

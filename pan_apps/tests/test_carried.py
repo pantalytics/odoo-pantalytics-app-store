@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """The other apps on the heartbeat (models/link_carried.py): nothing changes
 without them, a section is sent, and each app's answer is kept only when
 Pantalytics signed it for this database."""

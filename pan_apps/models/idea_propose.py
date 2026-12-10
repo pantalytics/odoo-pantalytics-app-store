@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """The Propose dialog of Apps > Ideas.
 
 A title and the problem in plain words. The platform answers a title close

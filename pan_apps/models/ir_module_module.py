@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Pantalytics apps in Odoo's own Apps.
 
 The platform says which apps there are and what each is on this Odoo

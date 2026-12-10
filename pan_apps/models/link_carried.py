@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """The other Pantalytics apps on this Odoo, carried by pan_apps' heartbeat
 (docs/plans/pan-apps-as-base.md, step 2).
 
