@@ -19,13 +19,53 @@ neutralized.
 
 import json
 import logging
+import os
+from urllib.parse import urlsplit
 
 from odoo import _, api, fields, models, release
 from odoo.exceptions import AccessError, UserError
+from odoo.http import request
 
 from . import platform
 
 _logger = logging.getLogger(__name__)
+
+#: Where Connect was pressed, for the way back from the approval page to land
+#: on. The platform sends every approval to one fixed path on this Odoo
+#: (`/pan_apps/pantalytics/return`), so the place lives in the session, set
+#: by `action_connect` and popped once by the return route (`safe_back`).
+CONNECT_BACK_KEY = "pan_apps_pantalytics_back"
+#: Where the way back lands when nobody said, or what was said is not a path
+#: on this Odoo.
+DEFAULT_BACK = "/odoo/apps"
+#: Odoo.sh's stage names for a branch that is not production.
+COPY_STAGES = ("staging", "dev")
+
+
+def safe_back(back, fallback=DEFAULT_BACK):
+    """A path on this Odoo, or `fallback`. Never another host: no scheme,
+    no `//`, and no backslash, which a browser reads as a slash."""
+    if (
+        isinstance(back, str)
+        and back.startswith("/")
+        and not back.startswith("//")
+        and "\\" not in back
+    ):
+        return back
+    return fallback
+
+
+def _referer_path():
+    """The screen a button was pressed on: the path of the RPC's Referer, on
+    this host only."""
+    httprequest = getattr(request, "httprequest", None)
+    if not httprequest or not httprequest.referrer:
+        return False
+    parts = urlsplit(httprequest.referrer)
+    if parts.netloc != httprequest.host:
+        return False
+    return parts.path + (f"?{parts.query}" if parts.query else "")
+
 
 STATUS = [
     ("not_connected", "Not connected"),
@@ -103,16 +143,19 @@ class PanAppsLink(models.Model):
         """Ask the platform for a pairing and open its approval page."""
         self._check_admin()
         link = self.current() or self.sudo().create({})
-        code, body = self._call(
-            platform.LINK_PREFIX + "/start",
-            {
-                "db_uuid": self._db_uuid(),
-                "odoo_url": self.env["ir.config_parameter"]
-                .sudo()
-                .get_str("web.base.url", ""),
-                "module_version": self._module_version(),
-            },
-        )
+        start = {
+            "db_uuid": self._db_uuid(),
+            "odoo_url": self.env["ir.config_parameter"]
+            .sudo()
+            .get_str("web.base.url", ""),
+            "module_version": self._module_version(),
+        }
+        if self.sees_a_copy():
+            # Only on a copy: the approval page then asks which production
+            # it is a copy of. A production's start is the three fields it
+            # always was, never `staging: false`.
+            start["staging"] = True
+        code, body = self._call(platform.LINK_PREFIX + "/start", start)
         if code != 200 or body.get("status") != "started":
             raise UserError(
                 _(
@@ -129,7 +172,32 @@ class PanAppsLink(models.Model):
                 "last_error": False,
             }
         )
+        self._remember_back()
         return {"type": "ir.actions.act_url", "url": link.verify_url, "target": "self"}
+
+    @api.model
+    def sees_a_copy(self):
+        """Can this database tell from where it stands that it is a copy:
+        Odoo neutralized it, or Odoo.sh runs it as a staging or dev branch.
+        What the start call reports as `staging`; never an echo of the
+        platform's own answer (`staging` on the row), which would keep a
+        database staging after the platform moved it."""
+        param = (
+            self.env["ir.config_parameter"].sudo().get_bool("database.is_neutralized")
+        )
+        return bool(param) or os.environ.get("ODOO_STAGE", "") in COPY_STAGES
+
+    @api.model
+    def _remember_back(self):
+        """Keep where Connect was pressed, for the return route to land on.
+
+        A caller that knows says so in the context (`pan_apps_back`, the
+        Inbox's gate of Mail Pro); otherwise the Referer of the RPC. Checked
+        on the way out (`safe_back`), never trusted here."""
+        if not request:
+            return
+        back = self.env.context.get("pan_apps_back") or _referer_path()
+        request.session[CONNECT_BACK_KEY] = back or False
 
     def action_check_approval(self):
         """Collect the key once the pairing is approved."""
