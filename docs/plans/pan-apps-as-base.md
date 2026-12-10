@@ -1,6 +1,6 @@
 # pan_apps as the base of every Pantalytics app
 
-Status: agreed direction (2026-12-10), not built.
+Status: agreed (2026-12-10), not built.
 
 ## Goal
 
@@ -83,11 +83,10 @@ which billing needs.
    upgrade from the last release on a paired database.
 4. The next app is built on it from the start.
 
-## Open questions (default in brackets)
+## Decisions (Rutger, 2026-12-10)
 
-- Licence of pan_apps: LGPL-3 [yes].
-- One key per database instead of one per app [yes].
-- Does a database pay per app or per bundle? [per app; the platform decides
-  and the module only reads the answer].
-- Name stays `pan_apps` [yes; renaming a module costs a migration and buys
-  nothing].
+- pan_apps is licensed LGPL-3.
+- One key per database, not one per app.
+- A database pays per app. The platform decides and bills, and the module
+  only reads the answer.
+- The name stays `pan_apps`.
