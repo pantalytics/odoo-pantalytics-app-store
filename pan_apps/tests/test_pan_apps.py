@@ -71,6 +71,16 @@ class FakePlatform:
             return 200, self.entitlement(body["db_uuid"])
         if path == platform.STATE_PATH:
             return 200, {"apps": self.apps, "auto_update": self.auto_update}
+        if path == platform.CATALOG_PATH:
+            return 200, {"apps": self.apps, "listings": {}}
+        if path == platform.LINK_PREFIX + "/start":
+            return 200, {
+                "status": "started",
+                "user_code": "ABCD-1234",
+                "verify_url": "https://mcp.example.com/admin/link",
+                "verify_url_complete": "https://mcp.example.com/admin/link?code=ABCD-1234",
+                "device_token": "token",
+            }
         return 200, {"status": "ok"}
 
     def paths(self):
@@ -227,17 +237,44 @@ class TestPanApps(PanAppsCase):
             self._record().button_install()
         self.assertEqual(self._record().state, "uninstalled")
 
-    def test_not_connected_asks_to_connect(self):
-        self.platform.apps = [_app()]
-        self.Module.sudo().create(
-            {
-                "name": "pan_style_pro_test",
-                "state": "uninstalled",
-                "pan_store_key": "style_pro",
-            }
+    # --- before the Odoo is connected: the public catalog ---
+
+    def test_not_connected_shows_our_apps_from_the_public_catalog(self):
+        self.Module._cron_sync()
+        self.assertEqual(
+            self.platform.calls, [("GET", platform.CATALOG_PATH, None, None)]
         )
-        with self.assertRaisesRegex(UserError, "Connect this Odoo"):
-            self._record().button_immediate_install()
+        record = self._record()
+        self.assertEqual(record.shortdesc, "Style Pro")
+        self.assertEqual(record.pan_store_key, "style_pro")
+        self.assertEqual(record.pan_store_state, "available")
+
+    def test_the_catalog_is_read_once_an_hour(self):
+        self.Module._cron_sync()
+        self.Module._cron_sync()
+        self.assertEqual(self.platform.paths(), [platform.CATALOG_PATH])
+
+    def test_a_catalog_that_does_not_answer_breaks_nothing(self):
+        self.platform.answers[platform.CATALOG_PATH] = (503, {})
+        self.Module._cron_sync()
+        self.assertFalse(self._record())
+
+    def test_install_when_not_connected_connects_then_installs(self):
+        self.Module._cron_sync()
+        action = self._record().button_immediate_install()
+        self.assertEqual(action["type"], "ir.actions.act_url")
+        self.assertIn("code=ABCD-1234", action["url"])
+        self.assertNotIn(platform.INSTALL_PATH, self.platform.paths())
+        # the person approves; the key comes back and the install runs
+        self.Link.accept_key(KEY)
+        install = [c for c in self.platform.calls if c[1] == platform.INSTALL_PATH]
+        self.assertEqual(len(install), 1)
+        self.assertEqual(install[0][2]["app"], "style_pro")
+        self.assertEqual(self._record().pan_store_state, "installing")
+        # asked once: a second connection installs nothing more
+        self.Link.accept_key(KEY)
+        install = [c for c in self.platform.calls if c[1] == platform.INSTALL_PATH]
+        self.assertEqual(len(install), 1)
 
     # --- Update and Automatic updates ---
 
