@@ -88,6 +88,8 @@ class IrModuleModule(models.Model):
                 "pan_store_error": (app.get("error") or "")[:500] or False,
                 "pan_update_available": bool(app.get("update_available")),
                 "pan_updating": bool(app.get("updating")),
+                **self._pan_listing_vals(app.get("listing")),
+                **self._pan_plan_vals(app),
             }
             record = Module.search([("name", "=", name)], limit=1)
             if not record:
@@ -105,6 +107,7 @@ class IrModuleModule(models.Model):
                 record.unlink()
             else:
                 record.write({"pan_store_key": False, "pan_store_state": False})
+        self._pan_apply_listings(answer.get("listings"))
         link.sudo().write({"last_sync": fields.Datetime.now()})
 
     @api.model

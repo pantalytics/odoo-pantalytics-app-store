@@ -11,6 +11,26 @@
                 <field name="pan_store_error"/>
                 <field name="pan_update_available"/>
                 <field name="pan_updating"/>
+                <field name="pan_card_line"/>
+            </xpath>
+            <!-- A click on the card opens the app's page here; the links to
+                 odoo.com are for developer mode. -->
+            <xpath expr="//kanban" position="attributes">
+                <attribute name="can_open">1</attribute>
+            </xpath>
+            <xpath expr="//footer/a[hasclass('o-hidden-ios')]" position="attributes">
+                <attribute name="groups">base.group_no_one</attribute>
+            </xpath>
+            <xpath expr="//footer/a[@id='module_info']" position="attributes">
+                <attribute name="groups">base.group_no_one</attribute>
+            </xpath>
+            <xpath expr="//t[@t-name='menu']/a[@target='_blank']" position="attributes">
+                <attribute name="groups">base.group_no_one</attribute>
+            </xpath>
+            <xpath expr="//main/p" position="after">
+                <p t-if="record.pan_card_line.raw_value" class="text-muted small my-0 pan_card_line">
+                    <field name="pan_card_line"/>
+                </p>
             </xpath>
             <xpath expr="//footer/button[@name='button_immediate_install']" position="attributes">
                 <attribute name="invisible">state != 'uninstalled' or pan_store_state == 'installing'</attribute>
@@ -38,6 +58,12 @@
                 <field name="pan_update_available" invisible="1"/>
                 <field name="pan_updating" invisible="1"/>
                 <button name="action_pan_update" string="Update" type="object" class="btn btn-primary me-1" invisible="state != 'installed' or not pan_update_available or pan_updating" groups="base.group_system"/>
+            </xpath>
+            <xpath expr="//div[hasclass('clearfix')]" position="before">
+                <field name="pan_page_html" nolabel="1" class="d-block w-100"/>
+            </xpath>
+            <xpath expr="//field[@name='description_html']" position="after">
+                <field name="pan_listing_html" class="oe_styling_v8" invisible="description_html or not pan_listing_html"/>
             </xpath>
             <xpath expr="//sheet" position="before">
                 <div class="alert alert-danger mb-0" role="alert" invisible="pan_store_state != 'failed'">
