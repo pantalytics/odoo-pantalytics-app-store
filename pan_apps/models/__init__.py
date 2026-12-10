@@ -1,4 +1,6 @@
 from . import (
+    idea,  # noqa: F401
+    idea_propose,  # noqa: F401
     ir_module_module,  # noqa: F401
     ir_module_module_curated,  # noqa: F401
     ir_module_module_listing,  # noqa: F401

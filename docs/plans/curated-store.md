@@ -63,7 +63,7 @@ Where the facts come from:
 - **Rating, installs, updated, screenshots, What's New**: the platform
   sends them in the store answer, per app (`listing`) and for Odoo's own
   apps by module name (`listings`). Format: `pan_apps/models/ir_module_module_listing.py`.
-- **Odoo's screenshots**: `tools/odoo_listings.py` reads odoo.com/app/<app>
+- **Odoo's screenshots**: the platform reads odoo.com/app/<app> weekly (`apps/odoo_listings.py` in odoo-mcp-pro-admin, PR 778)
   (24 apps today; apps.odoo.com refuses scripts). Images stay on Odoo's CDN.
 
 Evidence: `img/app-page.png` (CRM; rating and installs in it are sample
