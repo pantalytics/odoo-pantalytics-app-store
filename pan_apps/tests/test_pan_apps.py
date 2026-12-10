@@ -175,6 +175,18 @@ class TestPanApps(PanAppsCase):
             (record.pan_store_key, record.pan_store_state), ("style_pro", "available")
         )
 
+    def test_an_app_not_here_reads_like_apps_does(self):
+        """Apps reads the icon picture of every card: the platform's URL,
+        with its ?v= cache key, must not break the list."""
+        self.Module._cron_sync()
+        self.assertTrue(self._record().icon.startswith("https://"))
+        rows = self.Module.with_context(pan_apps_store=1).web_search_read(
+            [("name", "=", "pan_style_pro_test")],
+            {"icon": {}, "icon_image": {}, "icon_flag": {}, "pan_card_line": {}},
+        )
+        self.assertEqual(rows["length"], 1)
+        self.assertFalse(rows["records"][0]["icon_image"])
+
     def test_a_module_that_is_here_keeps_its_own_record(self):
         self.platform.apps = [_app(key="mine", module="base_setup", state="installed")]
         self._connect()

@@ -59,6 +59,13 @@
                 <field name="pan_updating" invisible="1"/>
                 <button name="action_pan_update" string="Update" type="object" class="btn btn-primary me-1" invisible="state != 'installed' or not pan_update_available or pan_updating" groups="base.group_system"/>
             </xpath>
+            <xpath expr="//field[@name='icon_image']" position="attributes">
+                <attribute name="invisible">pan_icon_url</attribute>
+            </xpath>
+            <xpath expr="//field[@name='icon_image']" position="after">
+                <field name="pan_icon_url" invisible="1"/>
+                <field name="icon" widget="image_url" class="oe_avatar" options="{'size': [90, 90]}" invisible="not pan_icon_url"/>
+            </xpath>
             <xpath expr="//div[hasclass('clearfix')]" position="before">
                 <field name="pan_page_html" nolabel="1" class="d-block w-100"/>
             </xpath>

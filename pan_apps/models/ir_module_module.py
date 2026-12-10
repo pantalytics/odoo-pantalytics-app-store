@@ -49,6 +49,10 @@ INSTALL_AFTER_CONNECT_PARAM = "pan_apps.install_after_connect"
 COPY_MESSAGE = "This database is a copy. Install apps on the production database."
 
 
+def _is_url(icon):
+    return (icon or "").startswith(("https://", "http://"))
+
+
 def code_here(name):
     return bool(Manifest.for_addon(name, display_warning=False))
 
@@ -147,6 +151,25 @@ class IrModuleModule(models.Model):
             else:
                 record.write({"pan_store_key": False, "pan_store_state": False})
         self._pan_apply_listings(answer.get("listings"))
+
+    pan_icon_url = fields.Boolean(compute="_compute_pan_icon_url")
+
+    @api.depends("icon")
+    def _compute_pan_icon_url(self):
+        for module in self:
+            module.pan_icon_url = _is_url(module.icon)
+
+    @api.depends("icon")
+    def _get_icon_image(self):
+        """Our apps' icons are the platform's URLs, which Odoo's own compute
+        reads as a file on disk and fails on. Apps and the app's page show
+        them by URL (`icon`, see `pan_icon_url`)."""
+        web = self.filtered(
+            lambda m: (m.icon or "").startswith(("https://", "http://"))
+        )
+        web.icon_image = False
+        web.icon_flag = False
+        return super(IrModuleModule, self - web)._get_icon_image()
 
     @api.model
     def _pan_shown(self, app):
