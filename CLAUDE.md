@@ -9,13 +9,17 @@ sends or expects is a change in both repositories.
 ## Checks
 
 ```bash
-tools/ci_test.sh                                  # the module's tests in a real Odoo
+tools/ci_test.sh                                  # the module's tests in a real Odoo (odoo:<manifest series>)
 BASE_REF=origin/main tools/ci_version_bump.sh     # version bump on a change
 pipx run ruff check . && pipx run ruff format --check .   # or any ruff
 ```
 
 Behind a registry rate limit, point the images elsewhere:
 `ODOO_IMAGE=mirror.gcr.io/library/odoo:19.0 PG_IMAGE=mirror.gcr.io/library/postgres:16`.
+
+The ports to Odoo 18 and 20 are branches of their own (README, Branches):
+the same script runs there and picks `odoo:18.0` or `odoo:20.0` from the
+manifest.
 
 ## Upgrades run next to live crons
 
