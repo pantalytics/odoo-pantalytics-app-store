@@ -30,6 +30,8 @@ ENV_PUBLIC_KEY = "PAN_APPS_PUBLIC_KEY"
 LINK_PREFIX = "/api/v1/apps/link"
 HEARTBEAT_PATH = "/api/v1/apps/heartbeat"
 STATE_PATH = "/api/v1/apps/state"
+# Our apps for anyone, no key: what Apps shows before the Odoo is connected.
+CATALOG_PATH = "/api/v1/apps/catalog"
 INSTALL_PATH = "/api/v1/apps/install"
 UPDATE_PATH = "/api/v1/apps/update"
 AUTO_UPDATE_PATH = "/api/v1/apps/auto_update"

@@ -169,7 +169,9 @@ class PanAppsLink(models.Model):
             }
         )
         link._heartbeat_guarded()
-        self.env["ir.module.module"]._pan_sync_guarded()
+        Module = self.env["ir.module.module"]
+        Module._pan_sync_guarded()
+        Module._pan_after_connect()
         return {"status": link.status, "last_error": link.last_error or ""}
 
     def action_disconnect(self):

@@ -16,6 +16,11 @@ installed app with a newer version shows Update.
 
 The store is read again every minute while something installs, else once an
 hour (`_cron_sync`), and right after any button here.
+
+An Odoo not connected yet still shows our apps, like a shop window: the
+platform's public catalog (`/api/v1/apps/catalog`, no key) is read once an
+hour instead. Install on one of them starts the connection; once the person
+approves it, the install they asked for runs by itself (`_pan_after_connect`).
 """
 
 import logging
@@ -37,6 +42,10 @@ STORE_STATES = [
     ("broken", "Files missing"),
 ]
 RESYNC_AFTER = timedelta(hours=1)
+# When the public catalog was last read, and the app Install asked for
+# before the Odoo was connected.
+CATALOG_READ_PARAM = "pan_apps.catalog_read"
+INSTALL_AFTER_CONNECT_PARAM = "pan_apps.install_after_connect"
 COPY_MESSAGE = "This database is a copy. Install apps on the production database."
 
 
@@ -65,6 +74,12 @@ class IrModuleModule(models.Model):
         return link
 
     @api.model
+    def _pan_connected(self):
+        """The link when this Odoo is connected, else None."""
+        link = self.env["pan.apps.link"].current()
+        return link if link and link.status == "active" else None
+
+    @api.model
     def _pan_sync(self):
         """Read the store and bring the module records in line with it."""
         link = self._pan_link()
@@ -75,6 +90,25 @@ class IrModuleModule(models.Model):
         if isinstance(auto, bool):
             params = self.env["ir.config_parameter"].sudo()
             params.set_param("pan_apps.auto_update", "on" if auto else "off")
+        self._pan_apply_store(answer)
+        link.sudo().write({"last_sync": fields.Datetime.now()})
+
+    @api.model
+    def _pan_read_catalog(self):
+        """Our apps for an Odoo that is not connected: the platform's public
+        catalog. Every app is available there; one whose module is installed
+        here says so."""
+        try:
+            code, answer = platform.call(platform.CATALOG_PATH, None, method="GET")
+        except platform.PlatformError as error:
+            raise UserError(str(error)) from error
+        if code != 200:
+            raise UserError(_("Pantalytics did not answer (HTTP %s).", code))
+        self._pan_apply_store(answer, catalog=True)
+
+    @api.model
+    def _pan_apply_store(self, answer, catalog=False):
+        """Bring the module records in line with the store's answer."""
         seen = set()
         Module = self.sudo()
         for app in answer.get("apps") or []:
@@ -82,16 +116,21 @@ class IrModuleModule(models.Model):
             if not name or not key:
                 continue
             seen.add(key)
+            record = Module.search([("name", "=", name)], limit=1)
+            state = app.get("state") or "available"
+            if catalog:
+                # The catalog knows nothing of this Odoo: only Odoo does.
+                installed = record.state in ("installed", "to upgrade")
+                state = "installed" if installed else "available"
             vals = {
                 "pan_store_key": key,
-                "pan_store_state": app.get("state") or "available",
+                "pan_store_state": state,
                 "pan_store_error": (app.get("error") or "")[:500] or False,
                 "pan_update_available": bool(app.get("update_available")),
                 "pan_updating": bool(app.get("updating")),
                 **self._pan_listing_vals(app.get("listing")),
                 **self._pan_plan_vals(app),
             }
-            record = Module.search([("name", "=", name)], limit=1)
             if not record:
                 record = Module.create(
                     {"name": name, "state": "uninstalled", **self._pan_shown(app)}
@@ -108,7 +147,6 @@ class IrModuleModule(models.Model):
             else:
                 record.write({"pan_store_key": False, "pan_store_state": False})
         self._pan_apply_listings(answer.get("listings"))
-        link.sudo().write({"last_sync": fields.Datetime.now()})
 
     @api.model
     def _pan_shown(self, app):
@@ -138,9 +176,27 @@ class IrModuleModule(models.Model):
             link.sudo().write({"last_error": str(error)[:250]})
 
     @api.model
+    def _pan_catalog_guarded(self):
+        """_pan_read_catalog for the cron: a failure is logged, and the next
+        try is an hour later, like a success."""
+        params = self.env["ir.config_parameter"].sudo()
+        try:
+            with self.env.cr.savepoint():
+                self._pan_read_catalog()
+        except Exception as error:  # noqa: BLE001 - logged, never raised
+            _logger.warning("[Apps] reading the catalog failed: %s", error)
+        params.set_param(
+            CATALOG_READ_PARAM, fields.Datetime.to_string(fields.Datetime.now())
+        )
+
+    @api.model
     def _cron_sync(self):
-        link = self.env["pan.apps.link"].current()
-        if not link or link.status != "active":
+        link = self._pan_connected()
+        if not link:
+            read = self.env["ir.config_parameter"].sudo().get_param(CATALOG_READ_PARAM)
+            last = fields.Datetime.to_datetime(read) if read else None
+            if not last or last < fields.Datetime.now() - RESYNC_AFTER:
+                self._pan_catalog_guarded()
             return
         busy = self.sudo().search_count(
             ["|", ("pan_store_state", "=", "installing"), ("pan_updating", "=", True)]
@@ -164,6 +220,15 @@ class IrModuleModule(models.Model):
 
     def _pan_install(self):
         self._pan_refuse_on_copy()
+        if not self._pan_connected():
+            # Connect first, then the install runs by itself once approved.
+            self.ensure_one()
+            Link = self.env["pan.apps.link"]
+            action = Link.action_connect()
+            self.env["ir.config_parameter"].sudo().set_param(
+                INSTALL_AFTER_CONNECT_PARAM, self.pan_store_key
+            )
+            return action
         link = self._pan_link()
         auto = (
             self.env["ir.config_parameter"]
@@ -215,6 +280,28 @@ class IrModuleModule(models.Model):
                 )
             )
         return super().button_install()
+
+    @api.model
+    def _pan_after_connect(self):
+        """Run the install asked for before the Odoo was connected. A
+        failure is recorded on the link, never raised: the connection
+        itself went through."""
+        params = self.env["ir.config_parameter"].sudo()
+        key = params.get_param(INSTALL_AFTER_CONNECT_PARAM)
+        if not key:
+            return
+        params.set_param(INSTALL_AFTER_CONNECT_PARAM, False)
+        module = self.sudo().search([("pan_store_key", "=", key)], limit=1)
+        if not module or not module._pan_from_store():
+            return
+        try:
+            with self.env.cr.savepoint():
+                module._pan_install()
+        except Exception as error:  # noqa: BLE001 - recorded, never raised
+            _logger.warning("[Apps] install after connecting failed: %s", error)
+            link = self._pan_connected()
+            if link:
+                link.sudo().write({"last_error": str(error)[:250]})
 
     def action_pan_update(self):
         """Update with Automatic updates off: the server pulls the app's
