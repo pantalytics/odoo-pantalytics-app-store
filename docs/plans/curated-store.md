@@ -46,6 +46,33 @@ Evidence, Odoo 19 Community with `pan_apps`: 34 apps outside developer mode
 (screenshot `img/apps-curated.png`), 724 modules with developer mode on.
 Tests: 25 passed, 0 failed (`tools/ci_test.sh`).
 
+## Step 2, built: an app page like the App Store
+
+People will mostly search for a solution, not browse, so the list stays
+plain: icon, name, one line of what it does, and rating and installs when
+known. A click on an app opens its page in Odoo, no longer odoo.com: a row
+of facts (rating, installs, updated, size, category, maker and licence),
+the screenshots, What's New, and the description. Ratings show from 5
+ratings on; below that the page says "Not enough ratings".
+
+Where the facts come from:
+- **Size**: measured from the module's code on this server.
+- **Description**: the module's own (Odoo ships one with each app); the
+  listing's text only when the module has none, as for our apps before
+  they are installed.
+- **Rating, installs, updated, screenshots, What's New**: the platform
+  sends them in the store answer, per app (`listing`) and for Odoo's own
+  apps by module name (`listings`). Format: `pan_apps/models/ir_module_module_listing.py`.
+- **Odoo's screenshots**: `tools/odoo_listings.py` reads odoo.com/app/<app>
+  (24 apps today; apps.odoo.com refuses scripts). Images stay on Odoo's CDN.
+
+Evidence: `img/app-page.png` (CRM; rating and installs in it are sample
+values, the screenshots are read from odoo.com). Tests: 29 passed.
+
+Still to do, platform side (odoo-mcp-pro-admin): send `listing` and
+`listings`, run the reader weekly, count installs over the Odoos we host,
+and let people rate an app (one rating per database, from the app page).
+
 ## Our apps, by kind
 
 | Kind | Apps | Price |

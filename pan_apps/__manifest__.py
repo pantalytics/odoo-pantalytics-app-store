@@ -1,7 +1,7 @@
 {
     "name": "Pantalytics Apps",
     "summary": "Install and update Pantalytics apps from Odoo's own Apps",
-    "version": "19.0.1.1.0",
+    "version": "19.0.1.2.0",
     "category": "Hidden",
     "author": "Pantalytics",
     "website": "https://pantalytics.com",
@@ -15,6 +15,9 @@
         "views/res_config_settings_views.xml",
         "views/apps_menu.xml",
     ],
+    "assets": {
+        "web.assets_backend": ["pan_apps/static/src/apps_page.scss"],
+    },
     "installable": True,
     "application": False,
 }

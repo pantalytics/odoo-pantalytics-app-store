@@ -77,8 +77,9 @@ class FakePlatform:
         return [path for _m, path, _b, _k in self.calls]
 
 
-@tagged("post_install", "-at_install")
-class TestPanApps(TransactionCase):
+class PanAppsCase(TransactionCase):
+    """A connected-to-nothing Odoo with the platform stood in for."""
+
     def setUp(self):
         super().setUp()
         self.platform = FakePlatform(self)
@@ -104,6 +105,9 @@ class TestPanApps(TransactionCase):
     def _record(self):
         return self.Module.search([("name", "=", "pan_style_pro_test")])
 
+
+@tagged("post_install", "-at_install")
+class TestPanApps(PanAppsCase):
     # --- pairing and the signed check ---
 
     def test_the_key_from_the_build_connects_and_reads_the_store(self):

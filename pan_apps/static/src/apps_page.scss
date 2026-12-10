@@ -1,0 +1,38 @@
+// An app's page in Apps: a row of facts under the name, then screenshots.
+.o_module_form {
+    .pan_stats {
+        display: flex;
+        overflow-x: auto;
+        margin: 1rem 0 1.5rem;
+        border-top: 1px solid $border-color;
+        border-bottom: 1px solid $border-color;
+    }
+    .pan_stat {
+        flex: 1 0 8rem;
+        padding: .75rem .5rem;
+        text-align: center;
+        & + .pan_stat { border-left: 1px solid $border-color; }
+    }
+    .pan_stat_label {
+        font-size: .75rem;
+        text-transform: uppercase;
+        letter-spacing: .03em;
+        color: $text-muted;
+    }
+    .pan_stat_value { font-size: 1.5rem; font-weight: 600; color: $text-muted; }
+    .pan_stat_sub { font-size: .8rem; color: $text-muted; }
+    .pan_shots {
+        display: flex;
+        gap: .75rem;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        margin-bottom: 1.5rem;
+        img {
+            height: 18rem;
+            border-radius: .75rem;
+            border: 1px solid $border-color;
+            scroll-snap-align: start;
+        }
+    }
+    .pan_whats_new { margin-bottom: 1.5rem; }
+}
