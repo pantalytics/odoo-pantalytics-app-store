@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Settings, Pantalytics Apps: the connection and Automatic updates.
 
 Automatic updates is on by default. On, the server this Odoo runs on brings

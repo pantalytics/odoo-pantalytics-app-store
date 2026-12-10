@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Apps in a real Odoo: the store's records, Activate through the platform,
 Update, Automatic updates, the signed check and copies.
 

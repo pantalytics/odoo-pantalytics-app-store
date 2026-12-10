@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """This database's link to its Pantalytics workspace, the key Apps calls with.
 
 **Pairing.** The platform pairs a new Odoo itself when it builds it: it

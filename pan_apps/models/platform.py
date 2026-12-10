@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Where the Pantalytics platform is, the key it signs with, and the one
 POST every call makes. Pure: no model, no environment of Odoo's.
 

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Apps outside developer mode: Odoo's apps and the store's, no noise."""
 
 from odoo.tests import TransactionCase, tagged
