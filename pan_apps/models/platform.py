@@ -37,6 +37,7 @@ IDEAS_LIST_PATH = "/api/v1/apps/ideas/list"
 IDEAS_GET_PATH = "/api/v1/apps/ideas/get"
 IDEAS_PROPOSE_PATH = "/api/v1/apps/ideas/propose"
 IDEAS_VOTE_PATH = "/api/v1/apps/ideas/vote"
+INSIGHTS_PATH = "/api/v1/apps/insights"
 TIMEOUT = 20
 
 
