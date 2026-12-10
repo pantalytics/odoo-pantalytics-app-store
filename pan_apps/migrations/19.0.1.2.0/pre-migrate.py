@@ -11,6 +11,10 @@ COLUMNS = {
     "pan_screenshots": "jsonb",
     "pan_listing_html": "text",
     "pan_whats_new": "text",
+    "pan_price": "varchar",
+    "pan_plan": "varchar",
+    "pan_usage": "varchar",
+    "pan_manage_url": "varchar",
 }
 
 

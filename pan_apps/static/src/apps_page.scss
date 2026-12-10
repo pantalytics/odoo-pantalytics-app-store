@@ -35,4 +35,14 @@
         }
     }
     .pan_whats_new { margin-bottom: 1.5rem; }
+    .pan_shots_source { font-size: .8rem; color: $text-muted; margin-top: -1rem; }
+    .pan_plan {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 1.5rem;
+        margin-bottom: 1.5rem;
+        span { color: $text-muted; }
+        .btn { margin-left: auto; }
+    }
 }

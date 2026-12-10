@@ -73,11 +73,19 @@ Still to do, platform side (odoo-mcp-pro-admin): send `listing` and
 `listings`, run the reader weekly, count installs over the Odoos we host,
 and let people rate an app (one rating per database, from the app page).
 
+## Step 3, built: price, plan and usage on our apps
+
+Our app's page shows its price, plan and usage ("42 of 1000 mails today")
+and, for administrators, Manage plan, which opens the plan on the platform.
+Payment stays in Stripe; Odoo only shows and links. The card says Free or
+Paid. The store answer carries `price`, `plan`, `usage` and `manage_url`
+per app; nothing is shown that the platform does not send. Tests: 31 passed.
+
 ## Our apps, by kind
 
 | Kind | Apps | Price |
 |---|---|---|
-| Open source: Community to Enterprise level | Open Style (now Style Pro); coming: Sign, Accounting, Helpdesk, Advanced manufacturing | Free |
+| Open source: Community to Enterprise level | Open Style (now Style Pro), MCP Pro Governance; coming: Sign, Accounting, Helpdesk, Advanced manufacturing | Free |
 | Paid | Mail Pro | Paid |
 | Lovable for Odoo | Odoo Self Learning, with telemetry and feedback to us | Free |
 | Later | Identity: Zitadel as single sign-on instead of Odoo's user list | Not now |
@@ -95,20 +103,14 @@ Kind becomes the app's category in Apps, so the side panel groups them.
    Payment itself stays in Stripe Checkout, opened from Odoo.
 3. **Categories** from the catalog, as in the table above.
 
-## AI Pro: open source or paid?
+## Decided (Rutger, 2026-12-10)
 
-Recommendation: the module open source and free, the AI it uses paid.
-With your own OpenRouter key it costs nothing; with our credits you pay per
-use, on the app in Apps. That is the rule we already have: installing is
-free, the connection is what you pay for (`app-store.md`). AI inside Odoo is
-cheap and common, so a closed module would not hold; usage would.
-
-## Open questions (default in brackets)
-
-1. MCP Pro Governance is in the store today and not in your list. Keep it?
-   (Keep it, under open source)
-2. AI Pro as recommended above? (Yes)
-3. Apps by other makers (OCA) later, after a quality check? (Not now; only
-   Odoo's and ours)
+- **AI Pro**: the module is open source and free; the AI it uses is paid.
+  Own OpenRouter key costs nothing, our credits are paid per use. Same rule
+  as the store: installing is free, the connection is what you pay for.
+- **MCP Pro Governance** stays in the store, under open source.
+- **Odoo's screenshots** from odoo.com are shown on the app page, with a
+  link to the page they come from.
+- **Outside apps (OCA and others)**: not now. Only Odoo's and ours.
 
 Written by Rutger's AI agent (Pantalytics), not reviewed by a human.

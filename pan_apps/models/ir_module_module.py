@@ -89,6 +89,7 @@ class IrModuleModule(models.Model):
                 "pan_update_available": bool(app.get("update_available")),
                 "pan_updating": bool(app.get("updating")),
                 **self._pan_listing_vals(app.get("listing")),
+                **self._pan_plan_vals(app),
             }
             record = Module.search([("name", "=", name)], limit=1)
             if not record:

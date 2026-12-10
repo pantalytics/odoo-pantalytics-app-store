@@ -65,6 +65,10 @@ class IrModuleModule(models.Model):
     pan_screenshots = fields.Json(readonly=True, copy=False)
     pan_listing_html = fields.Html("About", readonly=True, copy=False)
     pan_whats_new = fields.Text("What's new", readonly=True, copy=False)
+    pan_price = fields.Char("Price", readonly=True, copy=False)
+    pan_plan = fields.Char("Plan", readonly=True, copy=False)
+    pan_usage = fields.Char("Usage", readonly=True, copy=False)
+    pan_manage_url = fields.Char("Manage plan", readonly=True, copy=False)
     pan_page_html = fields.Html(
         compute="_compute_pan_page_html", sanitize=False, readonly=True
     )
@@ -94,6 +98,22 @@ class IrModuleModule(models.Model):
             "pan_screenshots": shots[:MAX_SCREENSHOTS] or False,
             "pan_listing_html": listing.get("description_html") or False,
             "pan_whats_new": (listing.get("whats_new") or "")[:2000] or False,
+        }
+
+    @api.model
+    def _pan_plan_vals(self, app):
+        """Price, plan and usage of one of our apps, as the store says."""
+
+        def short(key):
+            value = app.get(key)
+            return value[:120] if isinstance(value, str) and value else False
+
+        url = app.get("manage_url")
+        return {
+            "pan_price": short("price"),
+            "pan_plan": short("plan"),
+            "pan_usage": short("usage"),
+            "pan_manage_url": url if https(url) else False,
         }
 
     @api.model
@@ -159,6 +179,11 @@ class IrModuleModule(models.Model):
         "pan_updated",
         "pan_screenshots",
         "pan_whats_new",
+        "pan_price",
+        "pan_plan",
+        "pan_usage",
+        "pan_manage_url",
+        "website",
         "author",
         "category_id",
     )
@@ -172,12 +197,22 @@ class IrModuleModule(models.Model):
                 for label, value, sub in module._pan_stats()
             )
             html = f'<div class="pan_stats">{stats}</div>'
+            html += module._pan_plan_html()
             shots = [u for u in (module.pan_screenshots or []) if https(u)]
             if shots:
                 imgs = "".join(
                     f'<img src="{escape(u)}" alt="" loading="lazy"/>' for u in shots
                 )
                 html += f'<div class="pan_shots">{imgs}</div>'
+                if module.website:
+                    html += (
+                        '<p class="pan_shots_source">%s <a href="%s" target="_blank">%s</a></p>'
+                        % (
+                            escape(self.env._("Screenshots from")),
+                            escape(module.website),
+                            escape(module.website.split("//")[-1]),
+                        )
+                    )
             if module.pan_whats_new:
                 html += '<div class="pan_whats_new"><h3>%s</h3><p>%s</p></div>' % (
                     escape(self.env._("What's New")),
@@ -185,10 +220,35 @@ class IrModuleModule(models.Model):
                 )
             module.pan_page_html = html
 
-    @api.depends("pan_rating", "pan_rating_count", "pan_installs")
+    def _pan_plan_html(self):
+        """Our apps: price, plan, usage and where to change the plan."""
+        if not self.pan_store_key:
+            return ""
+        rows = [
+            (self.env._("Price"), self.pan_price),
+            (self.env._("Plan"), self.pan_plan),
+            (self.env._("Usage"), self.pan_usage),
+        ]
+        cells = "".join(
+            f"<div><span>{escape(label)}</span> <b>{escape(value)}</b></div>"
+            for label, value in rows
+            if value
+        )
+        if self.pan_manage_url and self.env.user.has_group("base.group_system"):
+            cells += '<a class="btn btn-secondary" href="%s" target="_blank">%s</a>' % (
+                escape(self.pan_manage_url),
+                escape(self.env._("Manage plan")),
+            )
+        return f'<div class="pan_plan">{cells}</div>' if cells else ""
+
+    @api.depends(
+        "pan_rating", "pan_rating_count", "pan_installs", "pan_price", "pan_store_key"
+    )
     def _compute_pan_card_line(self):
         for module in self:
-            parts = []
+            parts = (
+                [module.pan_price] if module.pan_store_key and module.pan_price else []
+            )
             if module.pan_rating_count >= MIN_RATINGS:
                 parts.append(f"★ {module.pan_rating:.1f}")
             if module.pan_installs:

@@ -30,7 +30,7 @@ class TestListing(PanAppsCase):
         page = record.pan_page_html
         for text in ("4.6", "2.3K", "Shared inboxes", SHOT, "2.3 MB"):
             self.assertIn(text, page)
-        self.assertEqual(record.pan_card_line, "★ 4.6 · 2.3K installs")
+        self.assertEqual(record.pan_card_line, "Free · ★ 4.6 · 2.3K installs")
 
     def test_odoos_own_app_gets_its_listing_by_name(self):
         self.platform.answers = {}
@@ -63,3 +63,24 @@ class TestListing(PanAppsCase):
     def test_the_size_of_code_that_is_here_is_measured(self):
         base_setup = self.Module.search([("name", "=", "base_setup")])
         self.assertIn("Size", base_setup.pan_page_html)
+
+    def test_our_app_shows_price_plan_usage_and_manage(self):
+        self.platform.apps = [
+            _app(
+                price="Paid",
+                plan="Pro",
+                usage="42 of 1000 mails today",
+                manage_url="https://mcp.example.com/admin/apps/mail_pro",
+            )
+        ]
+        self._connect()
+        record = self._record()
+        page = record.pan_page_html
+        for text in ("Pro", "42 of 1000 mails today", "Manage plan"):
+            self.assertIn(text, page)
+        self.assertEqual(record.pan_card_line, "Paid")
+
+    def test_a_manage_link_that_is_not_https_is_dropped(self):
+        self.platform.apps = [_app(manage_url="javascript:alert(1)")]
+        self._connect()
+        self.assertFalse(self._record().pan_manage_url)
