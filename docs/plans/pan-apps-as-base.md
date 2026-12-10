@@ -14,13 +14,14 @@ Every Pantalytics app depends on it, Mail Pro first. It does:
 - **Entitlement and billing**: the signed answer says per app what this
   database may do (plan, limits, valid until). The platform decides and
   bills. The app only reads the answer.
-- **The app store**: Pantalytics apps are installed and updated from Odoo's
-  own Apps menu, next to Odoo's apps. There is no separate store page and
-  no install step on our website. Where Pantalytics hosts the server, Install
-  fetches the code and installs it in one step. Elsewhere (Odoo.sh,
-  self-hosted) the Apps entry says where the code comes from: the Odoo Apps
-  store or the git repository. That is the one way to get an app, and every
-  setup route starts there.
+- **The app store**: pan_apps adds to Odoo's own Apps module and does not
+  replace it with a page of its own. Apps is the one place a user manages
+  apps: Odoo's apps and ours in one list, with install, update, uninstall,
+  plan and usage on the app's own entry. There is no store page in the
+  Pantalytics panel and no install page on the website. Where Pantalytics
+  hosts the server, Install fetches the code and installs it in one step.
+  Elsewhere (Odoo.sh, self-hosted), the Apps entry says where the code comes
+  from: the Odoo Apps store or the git repository.
 
 Done when Mail Pro has no pairing, heartbeat or entitlement code of its own,
 reads its entitlement from `pan_apps`, and a database that was paired through
@@ -74,10 +75,31 @@ which billing needs.
 
 ### On the platform (odoo-mcp-pro-admin)
 
-- The heartbeat accepts the `apps` section and answers per app.
-- One key per database, not per app. A Mail Pro key that already exists
-  becomes the database's key.
-- Usage per app lands in the place billing reads (Stripe metering).
+What exists today (read 2026-12-10): five apps pair one by one (`PAIRED` in
+`apps/__init__.py`: Mail Pro, Self Learning, AI Pro, Connector Pro,
+pan_apps). Each has its own link prefix, heartbeat route and entitlement
+builder, and each has its own row in `app_installations` per Odoo. The panel
+also has a store per Odoo instance (`apps/catalog.py`, `apps/store.py`,
+`routes/instance_apps.py`) with Get, Repair and Uninstall.
+
+The change:
+
+- **The pan_apps heartbeat carries the other apps.** Its body gains `apps:
+  {code: {...that app's own heartbeat body...}}`. For each app, the platform
+  finds or creates that app's `app_installations` row under the pan_apps
+  installation's workspace and Odoo, and runs that app's existing heartbeat
+  logic. It answers `apps: {code: {entitlement, signature}}`. Each app's
+  entitlement builder, billing and error ledger stay as they are; only the
+  door changes.
+- **One pairing.** pan_apps' key is the only key a database holds. The
+  per-app link prefixes keep working for modules that have not moved yet,
+  and are removed app by app.
+- **The panel's store goes.** Install, update and uninstall happen in Odoo's
+  Apps. The panel keeps what Odoo cannot show: the workspace, members,
+  billing and usage per app. `routes/instance_apps.py` becomes a read-only
+  list, then disappears.
+- Usage per app lands where billing already reads it (Mail Pro:
+  `db/mailpro_billing.py`).
 
 ## Order
 
