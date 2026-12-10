@@ -128,3 +128,60 @@ class TestShareInsights(TransactionCase):
         self.assertFalse(self.Insights._cron_share())
         self._settings(pan_apps_share_insights=False).execute()
         self.assertEqual(self._insight_calls(), [])
+
+    def test_only_published_modules_are_named(self):
+        """A module written for one company can carry its name: it stays
+        home. Odoo's own, the OCA's and ours go out."""
+        Module = self.env["ir.module.module"]
+        for name, author in (
+            ("acme_invoicing", "Acme Trading BV"),
+            ("juffermans_custom", "Pantalytics"),
+            ("x_oca_helper", "Tecnativa, Odoo Community Association (OCA)"),
+            ("x_enterprise_like", "Odoo S.A."),
+            ("pan_test_store_app", "Pantalytics"),
+        ):
+            Module.create({"name": name, "author": author, "state": "installed"})
+        names = {m["name"] for m in self.Insights.payload()["modules"]}
+        self.assertNotIn("acme_invoicing", names)
+        self.assertNotIn("juffermans_custom", names)
+        self.assertTrue(
+            {"base", "web", "pan_apps", "x_oca_helper", "x_enterprise_like"} <= names
+        )
+        self.assertIn("pan_test_store_app", names)
+        self.assertNotIn("Acme", repr(self.Insights.payload()))
+
+    def test_disconnecting_sends_the_delete_before_the_key_goes(self):
+        self._settings(pan_apps_share_insights=True).execute()
+        self.Insights._cron_share()
+        self.env["pan.apps.link"].current().action_disconnect()
+        method, _path, body, key = self._insight_calls()[-1]
+        self.assertEqual((method, body, key), ("DELETE", {"db_uuid": self.uuid}, KEY))
+        self.assertFalse(self.Insights.enabled())
+        self.assertFalse(self.params.get_param(insights.PENDING_DELETE_PARAM))
+
+    def test_a_disconnect_whose_delete_failed_asks_again_once_reconnected(self):
+        self._settings(pan_apps_share_insights=True).execute()
+        self.Insights._cron_share()
+        self.platform.answers[platform.INSIGHTS_PATH] = (502, {})
+        self.env["pan.apps.link"].current().action_disconnect()
+        self.assertEqual(self.params.get_param(insights.PENDING_DELETE_PARAM), "1")
+        del self.platform.answers[platform.INSIGHTS_PATH]
+        self.Insights._cron_share()  # not connected: still pending
+        self.assertEqual(self.params.get_param(insights.PENDING_DELETE_PARAM), "1")
+        self.env["pan.apps.link"].accept_key(KEY)
+        self.Insights._cron_share()
+        self.assertEqual(self._insight_calls()[-1][0], "DELETE")
+        self.assertFalse(self.params.get_param(insights.PENDING_DELETE_PARAM))
+
+    def test_disconnecting_without_ever_sharing_asks_nothing(self):
+        self.env["pan.apps.link"].current().action_disconnect()
+        self.assertEqual(self._insight_calls(), [])
+
+    def test_uninstalling_sends_the_delete(self):
+        from odoo.addons.pan_apps import uninstall_hook
+
+        self._settings(pan_apps_share_insights=True).execute()
+        self.Insights._cron_share()
+        uninstall_hook(self.env)
+        self.assertEqual(self._insight_calls()[-1][0], "DELETE")
+        self.assertFalse(self.Insights.enabled())

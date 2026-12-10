@@ -175,6 +175,7 @@ class PanAppsLink(models.Model):
     def action_disconnect(self):
         self.ensure_one()
         self._check_admin()
+        self.env["pan.apps.insights"].withdraw_before_disconnect()
         self.sudo().write(
             {
                 "status": "not_connected",

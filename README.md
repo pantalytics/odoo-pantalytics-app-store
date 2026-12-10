@@ -27,14 +27,18 @@ a day this Odoo then sends one message with these keys and nothing else:
 | `edition` | `community` or `enterprise` |
 | `country_code` | The main company's country, for example `NL`, or empty |
 | `internal_users_bucket` | The number of internal users as a range |
-| `modules` | Each installed module's technical name and version |
-| `model_counts` | For each of these tables that exists here, its number of records as a range: `res.partner`, `crm.lead`, `sale.order`, `purchase.order`, `account.move`, `stock.picking`, `mrp.production`, `project.task`, `helpdesk.ticket`, `hr.employee`, `fsm.order`, `dms.file`, `sign.oca.request`, `pan.mail.mailbox`, `pan.mail.account`, `pan.fsm.photo` |
+| `modules` | The technical name and version of each installed module that Odoo, the OCA or Pantalytics publishes. A module written for your company is left out, because its name can be yours |
+| `model_counts` | How many contacts, leads, sales orders, purchase orders, invoices and so on you have, each as a range. Only for these document types, when installed: `res.partner`, `crm.lead`, `sale.order`, `purchase.order`, `account.move`, `stock.picking`, `mrp.production`, `project.task`, `helpdesk.ticket`, `hr.employee`, `fsm.order`, `dms.file`, `sign.oca.request`, `pan.mail.mailbox`, `pan.mail.account`, `pan.fsm.photo` |
 
 A range is one of `0`, `1-10`, `11-100`, `101-1000`, `1001-10000`,
-`10000+`. It never sends names, logins or what is in a record.
+`10000+`. It never sends names, logins or what is in a document, and no
+module written for your company.
 
-Pantalytics keeps the latest message only. Turning the switch off deletes
-it at once, and so does disconnecting the Odoo. The counts come back to
+Pantalytics keeps the latest message only, and deletes it once no new one
+has come in for 7 days. Turning the switch off deletes it at once, and so
+do Disconnect in Settings and uninstalling Pantalytics Apps: both ask
+Pantalytics to delete it before the connection goes. If that ask does not
+get through, this Odoo asks again as soon as it is connected again. The counts come back to
 every customer as comparisons ("companies like yours on Odoo 19 Community
 run these apps"), and a comparison never shows a group of fewer than 5
 companies. A copy of the database (neutralized, or a staging copy) sends

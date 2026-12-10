@@ -17,11 +17,12 @@
                             <field name="pan_apps_share_insights" readonly="pan_apps_copy"/>
                             <div class="text-muted">
                                 What is sent: the Odoo version and edition, the country of your main company,
-                                the number of internal users as a range (for example 11-100), the installed modules
-                                with their versions, and the number of records in a fixed list of main tables, such as
-                                contacts, sales orders and invoices, also as a range. It never sends names, logins or
-                                what is in a record. Comparisons only show groups of at least 5 companies. If you turn
-                                this off, Pantalytics deletes what it received.
+                                how many people use it, the apps installed from Odoo, the OCA and Pantalytics
+                                with their versions, and roughly how many contacts, sales orders, invoices and
+                                similar documents you have. Numbers go out as a range, for example 11-100.
+                                Names, logins and what is in your documents are never sent, and neither are
+                                apps written just for your company. Comparisons only show groups of at least 5
+                                companies. If you turn this off or disconnect, Pantalytics deletes what it received.
                             </div>
                             <div class="mt-1">
                                 <a href="https://github.com/pantalytics/odoo-pantalytics-app-store#share-usage-counts-with-pantalytics"

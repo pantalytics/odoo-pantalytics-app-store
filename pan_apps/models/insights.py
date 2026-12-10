@@ -4,13 +4,16 @@ it on in Settings, Pantalytics Apps.
 
 Once a day the cron sends how this Odoo is set up, in counts only (`payload`,
 `schema: 1`): the Odoo version and edition, the main company's country, the
-number of internal users as a range, the installed modules and their
-versions, and for a fixed list of main tables (`MODELS`) the number of
-records as a range (`BUCKETS`). Never a name, a login or anything in a
+number of internal users as a range, the installed modules that Odoo, the
+OCA or Pantalytics publish (`published`; a module written for one company
+is left out, its name can be the company's) and their versions, and for
+a fixed list of main tables (`MODELS`) the number of records as a range
+(`BUCKETS`). Never a name, a login or anything in a
 record. The platform keeps the latest send only and returns the counts to
 everyone as benchmarks, in groups of at least five companies.
 
-Turning it off sends the delete at once. A copy (`pan.apps.link.is_copy`:
+Turning it off, Disconnect and uninstalling send the delete at once
+(`withdraw_before_disconnect`). A copy (`pan.apps.link.is_copy`:
 neutralized, or staging by the platform's answer) sends nothing, and so
 does an Odoo that is not connected.
 
@@ -21,10 +24,13 @@ during a restart run once afterwards.
 """
 
 import logging
+import os
 import re
 from datetime import timedelta
 
+import odoo
 from odoo import api, fields, models, release
+from odoo.modules.module import get_module_path
 
 from . import platform
 
@@ -59,6 +65,38 @@ MODELS = (
 BUCKETS = ("0", "1-10", "11-100", "101-1000", "1001-10000", "10000+")
 
 _MODULE_NAME = re.compile(r"^[a-z0-9_]{1,64}$")
+
+# Whose modules are named in a send. A module written for one company
+# (`acme_invoicing`) can carry that company's name, so only modules
+# published by Odoo, the OCA or Pantalytics go out; every other installed
+# module is left out of `modules`.
+_ODOO_AUTHORS = ("Odoo S.A.", "Odoo SA")
+_OCA_AUTHOR = "Odoo Community Association (OCA)"
+_OUR_AUTHOR = "Pantalytics"
+
+
+def _core_dirs():
+    """Where Odoo's own addons live: `odoo/addons` in the package, and
+    `addons` beside it in a source checkout."""
+    dirs = []
+    for package in odoo.__path__:
+        dirs.append(os.path.join(package, "addons"))
+        dirs.append(os.path.join(os.path.dirname(package), "addons"))
+    return tuple(os.path.realpath(d) + os.sep for d in dirs)
+
+
+def published(name, author, path):
+    """Is this a module anyone can look up, so naming it says nothing
+    about the company that runs it? Odoo's own (it lives in Odoo's addons,
+    or Odoo S.A. wrote it: Enterprise), the OCA's, or one of ours."""
+    author = author or ""
+    if path and os.path.realpath(path).startswith(_core_dirs()):
+        return True
+    if any(a in author for a in _ODOO_AUTHORS) or _OCA_AUTHOR in author:
+        return True
+    return name.startswith("pan_") and _OUR_AUTHOR in author
+
+
 _MODULE_VERSION = re.compile(r"^[0-9A-Za-z.~+_-]{0,32}$")
 
 
@@ -126,6 +164,9 @@ class PanAppsInsights(models.AbstractModel):
                 for m in modules
                 if _MODULE_NAME.match(m.name)
                 and _MODULE_VERSION.match(m.latest_version or "")
+                and published(
+                    m.name, m.author, get_module_path(m.name, display_warning=False)
+                )
             ],
             "model_counts": {
                 model: bucket(
@@ -187,3 +228,17 @@ class PanAppsInsights(models.AbstractModel):
             return False
         params.set_param(PENDING_DELETE_PARAM, False)
         return True
+
+    @api.model
+    def withdraw_before_disconnect(self):
+        """The connection is about to go (Disconnect, or pan_apps being
+        uninstalled): switch sharing off and ask the platform to delete what
+        it has while the key still works. If the ask does not get through,
+        it stays pending and the cron asks again once this Odoo is
+        connected again."""
+        params = self.env["ir.config_parameter"].sudo()
+        shared = self.enabled() or params.get_param(SENT_PARAM)
+        if not (shared or params.get_param(PENDING_DELETE_PARAM)):
+            return False
+        params.set_param(PARAM, "off")
+        return self.withdraw_guarded()

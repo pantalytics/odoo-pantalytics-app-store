@@ -15,6 +15,7 @@
         "views/res_config_settings_views.xml",
         "views/idea_views.xml",
     ],
+    "uninstall_hook": "uninstall_hook",
     "installable": True,
     "application": False,
 }
