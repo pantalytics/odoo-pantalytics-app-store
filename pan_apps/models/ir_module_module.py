@@ -23,7 +23,7 @@ from datetime import timedelta
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
-from odoo.modules.module import Manifest
+from odoo.modules.module import get_module_path
 
 from . import platform
 
@@ -41,7 +41,7 @@ COPY_MESSAGE = "This database is a copy. Install apps on the production database
 
 
 def code_here(name):
-    return bool(Manifest.for_addon(name, display_warning=False))
+    return bool(get_module_path(name, display_warning=False))
 
 
 class IrModuleModule(models.Model):

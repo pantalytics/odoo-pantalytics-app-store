@@ -13,15 +13,20 @@ installs, dependencies and every other search of modules are untouched.
 """
 
 from odoo import api, models
-from odoo.fields import Domain
 from odoo.http import request
+from odoo.osv import expression
 
 # What Apps shows outside developer mode: our store's apps, and apps that
 # can be installed here (Enterprise apps on Community are `to_buy`).
-STORE_DOMAIN = Domain("pan_store_key", "!=", False) | (
-    Domain("application", "=", True)
-    & Domain("to_buy", "=", False)
-    & Domain("state", "!=", "uninstallable")
+STORE_DOMAIN = expression.OR(
+    [
+        [("pan_store_key", "!=", False)],
+        [
+            ("application", "=", True),
+            ("to_buy", "=", False),
+            ("state", "!=", "uninstallable"),
+        ],
+    ]
 )
 
 
@@ -39,7 +44,7 @@ class IrModuleModule(models.Model):
     def _pan_narrow(self, domain):
         if not self._pan_curated():
             return domain
-        return Domain(domain or []) & STORE_DOMAIN
+        return expression.AND([domain or [], STORE_DOMAIN])
 
     @api.model
     def web_search_read(self, domain, *args, **kwargs):

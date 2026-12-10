@@ -61,4 +61,4 @@ class TestCuratedApps(TransactionCase):
     def test_links_to_other_stores_are_for_developer_mode(self):
         no_one = self.env.ref("base.group_no_one")
         for xmlid in ("base.menu_third_party", "base.menu_theme_store"):
-            self.assertIn(no_one, self.env.ref(xmlid).group_ids)
+            self.assertIn(no_one, self.env.ref(xmlid).groups_id)

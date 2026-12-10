@@ -92,7 +92,7 @@ class PanAppsEntitlement(models.Model):
     last_check = fields.Datetime(readonly=True)
     last_error = fields.Char(readonly=True)
 
-    _code_unique = models.Constraint("UNIQUE(code)", "One row per app.")
+    _sql_constraints = [("code_unique", "UNIQUE(code)", "One row per app.")]
 
     @api.model
     def _take(self, sent, answers, db_uuid):

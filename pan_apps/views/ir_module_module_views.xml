@@ -21,7 +21,7 @@
             <xpath expr="//footer/a[hasclass('o-hidden-ios')]" position="attributes">
                 <attribute name="groups">base.group_no_one</attribute>
             </xpath>
-            <xpath expr="//footer/a[@id='module_info']" position="attributes">
+            <xpath expr="//footer/a[text()='Module Info']" position="attributes">
                 <attribute name="groups">base.group_no_one</attribute>
             </xpath>
             <xpath expr="//t[@t-name='menu']/a[@target='_blank']" position="attributes">
