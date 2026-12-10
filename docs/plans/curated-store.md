@@ -1,80 +1,87 @@
-# A curated store in Odoo's own Apps
+# One store in Odoo's own Apps
 
-Status: draft 2026-12-10, goal stated by Rutger, defaults below are
-proposals until he answers the open questions.
+Status: direction set by Rutger 2026-12-10. Step 1 is built (this branch);
+the rest is a proposal.
+
+## Why
+
+Odoo's way of handling apps has two flaws, and we have one need:
+
+1. **Too many places.** You buy on apps.odoo.com, put code on the server
+   somewhere else, and install in Odoo. One act, three places.
+2. **Noise.** Apps lists every module Odoo knows: technical modules without
+   an icon, Enterprise apps you cannot install on Community, modules that
+   cannot be installed at all.
+3. **Our own apps** need a place to be installed, updated and kept track of.
+
+We reuse Odoo's Apps screen and make it better, not a store next to it.
 
 ## Goal
 
-Odoo's Apps menu works like the Apple App Store: one place to find, install
-and update every app. It holds Odoo's own apps and a small selection of other
-apps that we checked. Few apps, all of them good.
+Apps works like the Apple App Store: one place to find, install, update and
+pay for an app. It holds Odoo's standard apps and ours. Nothing else, unless
+you turn on developer mode.
 
 ## Done when
 
-- A customer on our hosting finds an app by searching in Apps, opens a page
-  with what it does, and installs it with one click. No git, no server.
-- Every app that is not Odoo's own carries "Checked by Pantalytics" and
-  passed the gate below, for the version that is offered.
-- An update reaches a customer only after it passed the same gate.
-- 10 of our own customers installed a checked app without help (the exit of
-  phase A in the multiplayer plan).
+- Outside developer mode Apps shows Odoo's standard apps and our apps only.
+  Developer mode shows Odoo's full list. **Built**, see below.
+- Each of our apps has an Install button in Apps; install is one click, no
+  git, no server.
+- Automatic updates is one switch in Apps settings, on by default; off shows
+  Update per app. **Built** (19.0.1.0.0).
+- Usage and billing of a paid app are seen and changed in Odoo, on the app.
+- 10 of our own customers installed one of our apps without help.
 
-## What exists today
+## Step 1, built: Apps without the noise
 
-- `pan_apps` puts our own 5 apps (Mail Pro, Governance, Style Pro, Self
-  Learning, AI Pro) in Odoo's Apps; Install and Update go through the
-  platform and the hosting agent.
-- The catalog is a hardcoded list in `apps/catalog.py` of
-  odoo-mcp-pro-admin. No other source, no review record, upstream head is
-  what gets installed.
-- Odoo's own apps are already in Apps, as Odoo shows them.
+Outside developer mode, Apps lists an app when it is one of ours, or when it
+is an application that can be installed here. Gone: modules that are not
+applications, Enterprise apps on Community (`to_buy`), uninstallable
+modules, and the menus Third-Party Apps and Theme Store that lead to
+apps.odoo.com. Only the Apps screen is narrowed: installs, dependencies and
+every other search of modules see everything.
 
-## Design (proposal)
+Evidence, Odoo 19 Community with `pan_apps`: 34 apps outside developer mode
+(screenshot `img/apps-curated.png`), 724 modules with developer mode on.
+Tests: 25 passed, 0 failed (`tools/ci_test.sh`).
 
-**Three kinds of app, one list.**
+## Our apps, by kind
 
-| Kind | Example | Who checks | Updates |
-|---|---|---|---|
-| Odoo | CRM, Sales, Inventory | Odoo | With Odoo itself |
-| Pantalytics | Mail Pro, Style Pro | We build it | Our release branch |
-| Checked | OCA `helpdesk_mgmt`, `dms`, `auditlog` | Our gate | Pinned commit, we release |
+| Kind | Apps | Price |
+|---|---|---|
+| Open source: Community to Enterprise level | Open Style (now Style Pro); coming: Sign, Accounting, Helpdesk, Advanced manufacturing | Free |
+| Paid | Mail Pro | Paid |
+| Lovable for Odoo | Odoo Self Learning, with telemetry and feedback to us | Free |
+| Later | Identity: Zitadel as single sign-on instead of Odoo's user list | Not now |
 
-**The gate** (an app and every update of it):
-1. Licence is open source (AGPL, LGPL, MIT); the code is public.
-2. Installs and its own tests pass on a clean Odoo 19 Community.
-3. Upgrades cleanly on a staging copy of a real customer database.
-4. Security scan passes: no undeclared outbound calls, no `sudo()` on
-   user input, no `eval` of data.
-5. Maintained: a commit in the last 12 months and a named maintainer.
-6. Re-checked every year; one switch withdraws an app from every Odoo.
+Kind becomes the app's category in Apps, so the side panel groups them.
 
-We pin each checked app to a commit. Upstream changes never reach a customer
-on their own: the WordPress backdoors of 2024 and 2026 came in through
-ordinary plugin updates.
+## Next steps (proposal)
 
-**The selection.** Start with about 10 apps where demand is proven
-(research note "Odoo app demand and willingness to pay", 2026-12-10):
-helpdesk, document management, access rights and audit, financial reports,
-dashboards. Each one gets a page: what it does, screenshots, who made it,
-"Checked by Pantalytics".
+1. **Rename Style Pro to Open Style** in the catalog (`apps/catalog.py` in
+   odoo-mcp-pro-admin) and in its manifest. The module name
+   `pan_style_pro` stays, so installed databases keep working.
+2. **Usage and billing on the app in Odoo.** The platform already knows plan
+   and usage (Mail Pro: mails a day). The store answer carries plan, usage
+   and a link to change the plan; the app's page in Apps shows them.
+   Payment itself stays in Stripe Checkout, opened from Odoo.
+3. **Categories** from the catalog, as in the table above.
 
-**In Odoo's Apps.** A filter "Checked by Pantalytics" next to Odoo's own
-filters, the badge on the card, a featured row on top. Search stays Odoo's.
+## AI Pro: open source or paid?
 
-## Phases
-
-1. Gate as a script plus a review record per app version, in the platform.
-2. Catalog moves from code to data (app, repo, pinned commit, review).
-3. First 10 checked apps, OCA only.
-4. Store pages and the filter in `pan_apps`.
+Recommendation: the module open source and free, the AI it uses paid.
+With your own OpenRouter key it costs nothing; with our credits you pay per
+use, on the app in Apps. That is the rule we already have: installing is
+free, the connection is what you pay for (`app-store.md`). AI inside Odoo is
+cheap and common, so a closed module would not hold; usage would.
 
 ## Open questions (default in brackets)
 
-1. Outside apps: OCA only at first, or other vendors too? (OCA only)
-2. Odoo's own apps: show all, or hide some? (Show all, as Odoo does)
-3. Paid outside apps and a revenue share? (Later, phase C of the
-   multiplayer plan)
-4. Where this plan lives? (odoo-mcp-pro-admin `docs/plans/`, next to
-   `app-store.md`; this file moves there)
+1. MCP Pro Governance is in the store today and not in your list. Keep it?
+   (Keep it, under open source)
+2. AI Pro as recommended above? (Yes)
+3. Apps by other makers (OCA) later, after a quality check? (Not now; only
+   Odoo's and ours)
 
 Written by Rutger's AI agent (Pantalytics), not reviewed by a human.

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Apps is one store: Odoo's own apps and ours, installed here.
+         Outside developer mode it lists apps only (ir_module_module_curated)
+         and the links to apps.odoo.com are gone, so buying and installing
+         happen in one place. Developer mode shows Odoo's full list. -->
+    <record id="base.open_module_tree" model="ir.actions.act_window">
+        <field name="context">{'search_default_app': 1, 'pan_apps_store': 1}</field>
+    </record>
+    <record id="base.menu_third_party" model="ir.ui.menu">
+        <field name="group_ids" eval="[Command.link(ref('base.group_no_one'))]"/>
+    </record>
+    <record id="base.menu_theme_store" model="ir.ui.menu">
+        <field name="group_ids" eval="[Command.link(ref('base.group_no_one'))]"/>
+    </record>
+    <record id="base.theme_store" model="ir.ui.menu">
+        <field name="group_ids" eval="[Command.link(ref('base.group_no_one'))]"/>
+    </record>
+</odoo>
