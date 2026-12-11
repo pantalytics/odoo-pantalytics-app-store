@@ -100,3 +100,48 @@ people who look for Odoo apps there.
   hosted-or-not answer; the anonymous ping endpoint.
 - An end-to-end test with Docker, and the README for self-hosters.
 - The apps.odoo.com listing.
+
+## Contract (pan_apps and platform)
+
+The public catalog (`GET /api/v1/apps/catalog`) and the state answer
+(`/api/v1/apps/state`) get, per app, a `source` and a `paid` flag:
+
+```json
+{
+  "key": "style_pro", "module": "pan_style_pro", "paid": false,
+  "source": {
+    "repo": "https://github.com/pantalytics/odoo-style-pro",
+    "commits": {"18.0": "<40-hex sha>", "19.0": "<sha>", "20.0": "<sha>"},
+    "requires": [
+      {"repo": "https://github.com/OCA/sign", "commits": {"19.0": "<sha>"}}
+    ],
+    "python": ["markdown2==2.5.3"]
+  }
+}
+```
+
+- `commits` is the head of each version branch, read from GitHub and
+  cached; a series without a branch is left out (the app is then not
+  offered on that series).
+- `requires`: OCA (or other) repositories the app's modules depend on.
+  `pan_apps` takes from the app's archive and the required archives the
+  app's module plus every module in its `depends` closure that Odoo does
+  not have yet, and nothing else.
+- `python`: pinned requirements (`name==version`), empty for most apps.
+- `paid`: true when the app needs a plan (Mail Pro, AI Pro, Self
+  Learning). Paid apps connect first, then install the same way.
+
+The state answer also gets a top-level `"hosted": true|false`: true when the
+platform can put code on this Odoo through a provider (our agent,
+Cloudpepper). Then `pan_apps` keeps the current install path. Otherwise, and
+for any Odoo that is not connected, `pan_apps` installs itself.
+
+Anonymous count: `POST /api/v1/apps/ping`, no key,
+`{"id": "<uuid4 per database>", "app": "<key>", "version": "<module
+version>", "series": "19.0", "event": "install"|"update"}`, answers 204,
+rate-limited per id, stores counts only.
+
+On this Odoo: the code goes to `<addons_data_dir>/<module>` (one folder per
+module), the installed commit in `<module>/.pan_commit`; Python packages to
+`<data_dir>/pan_apps_python/<series>`, put on `sys.path` when `pan_apps`
+loads. Odoo.sh is known by the `ODOO_STAGE` environment variable.
