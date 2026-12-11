@@ -75,7 +75,7 @@ def update(record):
     """E2E_HOW=auto: what the store's cron does with Automatic updates on.
     E2E_HOW=button: Update on the app's card."""
     if os.environ.get("E2E_HOW") == "auto":
-        return Module._pan_auto_update()
+        return Module._pan_self_work(auto_update=True)
     return record.action_pan_update()
 
 
@@ -114,6 +114,8 @@ def archives_from_git():
 
     folder = Path("/e2e-archives")
     real_get = self_install.requests.get
+    if getattr(real_get, "e2e_from_git", False):
+        return
 
     class Answer:
         def __init__(self, data):
@@ -140,7 +142,13 @@ def archives_from_git():
                 return Answer(path.read_bytes())
         return real_get(url, *args, **kwargs)
 
+    get.e2e_from_git = True
     self_install.requests.get = get
+
+
+# The download runs in the store's cron, so in whichever step settles it.
+if Path("/e2e-archives").is_dir():
+    archives_from_git()
 
 
 def done(name):

@@ -8,21 +8,28 @@ An empty sha leaves the app out of the series (no commit for it).
 """
 
 import json
+import os
 import sys
 
 out, series, free, free_sha, mail_sha, ai_sha = sys.argv[1:7]
 free_key, free_module, free_name, free_repo = free.split(",")
 
-# What AI Pro's CI tests with: the platform's pins for it.
-AI_PRO_PYTHON = [
-    "pydantic-ai-slim[openai,mcp]==2.31.1",
-    "markdown2==2.5.4",
-    "cryptography==51.0.1",
-    "pyOpenSSL==26.5.1",
-]
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def app(key, module, name, repo, sha, paid, python=()):
+def lock(key):
+    """The platform's hashed lock of an app's Python packages per series
+    (copied from odoo-mcp-pro-admin's apps/python_locks/<key>-<series>.txt):
+    {series: [lines]}, comments left out."""
+    path = os.path.join(HERE, f"{key}-{series}.txt")
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as handle:
+        lines = [line.strip() for line in handle]
+    return {series: [line for line in lines if line and not line.startswith("#")]}
+
+
+def app(key, module, name, repo, sha, paid, python=None):
     return {
         "key": key,
         "module": module,
@@ -33,7 +40,8 @@ def app(key, module, name, repo, sha, paid, python=()):
             "repo": repo,
             "commits": {series: sha} if sha else {},
             "requires": [],
-            "python": list(python),
+            "python": python or {},
+            "python_lock": True,
         },
     }
 
@@ -56,7 +64,7 @@ catalog = {
             "https://github.com/pantalytics/pan_ai_pro",
             ai_sha,
             True,
-            AI_PRO_PYTHON,
+            lock("ai_pro"),
         ),
     ]
 }
