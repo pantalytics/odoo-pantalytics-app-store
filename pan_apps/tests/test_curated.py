@@ -44,6 +44,16 @@ class TestCuratedApps(TransactionCase):
             self._shown({"pan_apps_store": 1}), {"pan_t_app", "pan_t_ours"}
         )
 
+    def test_the_apps_filter_keeps_our_apps(self):
+        """Apps opens with its "Apps" filter on. One of ours whose code is
+        here reads as no application in its manifest; it stays in Apps."""
+        Module = self.env["ir.module.module"].with_context(pan_apps_store=1)
+        rows = Module.web_search_read(
+            [("name", "in", list(self.names)), ("application", "=", True)],
+            {"name": {}},
+        )["records"]
+        self.assertEqual({row["name"] for row in rows}, {"pan_t_app", "pan_t_ours"})
+
     def test_other_screens_see_every_module(self):
         self.assertEqual(self._shown({}), self.names)
 
