@@ -1,4 +1,4 @@
-record = module(STYLE)
+record = module(FREE)
 answer = record.button_immediate_install()
 print("  Activate answered:", answer)
 # Odoo's own install answers with a reload ('/odoo'); connecting would open

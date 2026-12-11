@@ -5,12 +5,16 @@
 import os
 from pathlib import Path
 
-from odoo.modules.module import Manifest
+from odoo.modules import module as odoo_module
 from odoo.tools import config
 
 SERIES = os.environ["E2E_SERIES"]
 DATA_ADDONS = Path(config.addons_data_dir)
-STYLE, MAIL = "pan_style_pro", "pan_mail_pro"
+# The free app the script picked for this series, and its store key.
+FREE, FREE_KEY = os.environ["E2E_FREE"], os.environ["E2E_FREE_KEY"]
+MAIL = "pan_mail_pro"
+AI = os.environ.get("E2E_AI") or None  # pan_ai_pro, when it has this series
+
 Module = env["ir.module.module"]
 
 
@@ -31,9 +35,30 @@ def pan_commit(name):
     return path.read_text().strip() if path.exists() else None
 
 
+# Odoo 19 and later have Manifest; 18 has get_manifest / get_module_path.
+def addon_dir(name):
+    """The folder Odoo loads the module from, or None."""
+    if hasattr(odoo_module, "Manifest"):
+        manifest = odoo_module.Manifest.for_addon(name, display_warning=False)
+        return Path(manifest.path) if manifest else None
+    path = odoo_module.get_module_path(name, display_warning=False)
+    return Path(path) if path else None
+
+
 def manifest_version(name):
-    manifest = Manifest.for_addon(name, display_warning=False)
+    if hasattr(odoo_module, "Manifest"):
+        manifest = odoo_module.Manifest.for_addon(name, display_warning=False)
+    else:
+        manifest = odoo_module.get_manifest(name)
     return manifest and manifest.get("version")
+
+
+def set_param(key, value):
+    """Odoo 20 has set_str; 18 and 19 set_param."""
+    params = env["ir.config_parameter"].sudo()
+    if hasattr(params, "set_str"):
+        return params.set_str(key, value)
+    return params.set_param(key, value)
 
 
 def not_connected():
@@ -52,6 +77,70 @@ def update(record):
     if os.environ.get("E2E_HOW") == "auto":
         return Module._pan_auto_update()
     return record.action_pan_update()
+
+
+def settle(ready, rounds=5):
+    """Until ready(): run pan_apps' scheduled actions, as Odoo's cron would.
+    An install or update the store hands to a cron job lands this way; one
+    that ran at once is ready already and runs nothing."""
+    data = env["ir.model.data"].sudo()
+    crons = (
+        env["ir.cron"]
+        .sudo()
+        .browse(
+            data.search(
+                [("module", "=", "pan_apps"), ("model", "=", "ir.cron")]
+            ).mapped("res_id")
+        )
+    )
+    for _round in range(rounds):
+        env.invalidate_all()
+        if ready():
+            return True
+        for cron in crons.exists():
+            print(f"  running the scheduled action {cron.cron_name}")
+            cron.method_direct_trigger()
+            env.cr.commit()
+    env.invalidate_all()
+    return ready()
+
+
+def archives_from_git():
+    """E2E_ARCHIVES_FROM_GIT: serve the codeload archives the script built
+    with `git archive` (in /e2e-archives) instead of downloading them."""
+    import io
+
+    from odoo.addons.pan_apps.models import self_install
+
+    folder = Path("/e2e-archives")
+    real_get = self_install.requests.get
+
+    class Answer:
+        def __init__(self, data):
+            self.status_code, self.headers, self._data = 200, {}, data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def iter_content(self, chunk_size):
+            stream = io.BytesIO(self._data)
+            while chunk := stream.read(chunk_size):
+                yield chunk
+
+    def get(url, *args, **kwargs):
+        prefix = "https://codeload.github.com/"
+        if url.startswith(prefix):
+            _owner, repo, _zip, commit = url[len(prefix) :].split("/")
+            path = folder / f"{repo}-{commit}.zip"
+            if path.exists():
+                print(f"  (archive of {repo} {commit[:12]} built from git)")
+                return Answer(path.read_bytes())
+        return real_get(url, *args, **kwargs)
+
+    self_install.requests.get = get
 
 
 def done(name):

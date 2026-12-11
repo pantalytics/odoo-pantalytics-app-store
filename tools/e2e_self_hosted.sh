@@ -9,6 +9,10 @@
 # first failure. Docker and git are all it needs. ODOO_IMAGE / PG_IMAGE
 # override the images (e.g. a registry mirror), as in ci_test.sh.
 # E2E_STOP_AFTER=<step script> stops after that step, e.g. catalog.py.
+# E2E_ARCHIVES_FROM_GIT=1: for a sandbox whose proxy serves git reads of
+# AI Pro but not its codeload archive, AI Pro's archive is built from a git
+# clone of the same commit (`git archive`, the same top folder and commit
+# comment GitHub's has). Everything else still comes from GitHub.
 #
 # Behind an HTTPS proxy on this machine's loopback (a sandbox), Odoo runs on
 # the host network so it can reach the proxy; it then finds the database and
@@ -56,20 +60,37 @@ pass() { results+=("pass  $1"); echo "pass: $1"; }
 
 # ---- the commits the catalog names ---------------------------------------
 
-style_repo=https://github.com/pantalytics/odoo-style-pro
-mail_repo=https://github.com/pantalytics/pan_mail_pro
+# The free app: Open Style where it has a branch for this series, else MCP
+# Pro Governance (free too, on every series we support).
 head_of() { git ls-remote "$1" "refs/heads/$series" | cut -f1; }
-style_new="$(head_of "$style_repo")"
-mail_sha="$(head_of "$mail_repo")"
-[[ -n "$style_new" ]] || fail "Open Style has no $series branch: nothing to install on this series"
+free_repo=https://github.com/pantalytics/odoo-style-pro
+free_app="style_pro,pan_style_pro,Open Style,$free_repo"
+free_new="$(head_of "$free_repo")"
+if [[ -z "$free_new" ]]; then
+  free_repo=https://github.com/pantalytics/odoo-mcp-pro-governance
+  free_app="mcp_pro_governance,pan_mcp_pro_governance,MCP Pro Governance,$free_repo"
+  free_new="$(head_of "$free_repo")"
+fi
+IFS=, read -r free_key free_module free_name _ <<<"$free_app"
+mail_sha="$(head_of https://github.com/pantalytics/pan_mail_pro)"
+ai_sha="$(head_of https://github.com/pantalytics/pan_ai_pro)"
+[[ -n "$free_new" ]] || fail "no free app has a $series branch: nothing to install on this series"
 [[ -n "$mail_sha" ]] || fail "Mail Pro has no $series branch"
 # The update step needs an older real commit of the same branch.
-git clone -q --bare --filter=blob:none --depth 2 --branch "$series" "$style_repo" "$work/style.git"
-style_old="$(git -C "$work/style.git" rev-parse HEAD~1)"
+git clone -q --bare --filter=blob:none --depth 2 --branch "$series" "$free_repo" "$work/free.git"
+free_old="$(git -C "$work/free.git" rev-parse HEAD~1)"
 bad_sha=0123456789abcdef0123456789abcdef01234567
-echo "Open Style $series: $style_old (older), $style_new (head); Mail Pro: $mail_sha"
-catalog() { python3 "$e2e/catalog.py" "$work/catalog.json" "$series" "$1" "$mail_sha"; }
-catalog "$style_old"
+echo "$free_name $series: $free_old (older), $free_new (head); Mail Pro: $mail_sha; AI Pro: ${ai_sha:-none}"
+catalog() { python3 "$e2e/catalog.py" "$work/catalog.json" "$series" "$free_app" "$1" "$mail_sha" "$ai_sha"; }
+catalog "$free_old"
+mkdir -p "$work/archives"
+if [[ -n "${E2E_ARCHIVES_FROM_GIT:-}" && -n "$ai_sha" ]]; then
+  git clone -q --bare --filter=blob:none --depth 1 --branch "$series" \
+    https://github.com/pantalytics/pan_ai_pro "$work/ai.git"
+  git -C "$work/ai.git" archive --format=zip --prefix="pan_ai_pro-$ai_sha/" \
+    -o "$work/archives/pan_ai_pro-$ai_sha.zip" "$ai_sha"
+  echo "note: AI Pro's archive is built from git (E2E_ARCHIVES_FROM_GIT)"
+fi
 : >"$work/calls.jsonl"
 
 # ---- network, database, stub ----------------------------------------------
@@ -105,7 +126,7 @@ else
   stub_url="http://$stub_host:8000"
 fi
 
-env_args=(-e "PAN_APPS_SERVER_URL=$stub_url" -e "E2E_SERIES=$series")
+env_args=(-e "PAN_APPS_SERVER_URL=$stub_url" -e "E2E_SERIES=$series" -e "E2E_FREE=$free_module" -e "E2E_FREE_KEY=$free_key" -e "E2E_AI=${ai_sha:+pan_ai_pro}")
 for name in HTTPS_PROXY https_proxy HTTP_PROXY http_proxy; do
   [[ -n "${!name:-}" ]] && env_args+=(-e "$name=${!name}")
 done
@@ -113,7 +134,8 @@ no_proxy_list="${NO_PROXY:-${no_proxy:-}}"
 no_proxy_list="localhost,127.0.0.1,$stub_host,$db_host${no_proxy_list:+,$no_proxy_list}"
 env_args+=(-e "NO_PROXY=$no_proxy_list" -e "no_proxy=$no_proxy_list")
 ca=/root/.ccr/ca-bundle.crt
-mount_args=(-v "$here/pan_apps:/mnt/extra-addons/pan_apps:ro" -v "$volume:/var/lib/odoo")
+mount_args=(-v "$here/pan_apps:/mnt/extra-addons/pan_apps:ro" -v "$volume:/var/lib/odoo"
+  -v "$work/archives:/e2e-archives:ro")
 if [[ -r "$ca" ]]; then
   mount_args+=(-v "$ca:/etc/ssl/e2e-ca.crt:ro")
   env_args+=(-e REQUESTS_CA_BUNDLE=/etc/ssl/e2e-ca.crt -e SSL_CERT_FILE=/etc/ssl/e2e-ca.crt -e PIP_CERT=/etc/ssl/e2e-ca.crt)
@@ -169,33 +191,36 @@ start_odoo || fail "Odoo serves /web/login"
 pass "Odoo serves /web/login"
 
 step "Apps lists the Pantalytics apps from the catalog" catalog.py
-step "Activate on Open Style (free) runs" install_free.py
-step "Open Style is installed from GitHub without an account" verify_installed.py "E2E_EXPECT_SHA=$style_old"
+step "Activate on $free_name (free) runs" install_free.py
+step "$free_name is installed from GitHub without an account" verify_installed.py "E2E_EXPECT_SHA=$free_old"
 step "Activate on Mail Pro (paid) asks to connect" install_paid.py
 step "Mail Pro is not installed before connecting" verify_paid.py
 
-catalog "$style_new"
-step "A newer Open Style commit arrives through Automatic updates" update.py E2E_HOW=auto
-step "Open Style is updated to the newer commit" verify_installed.py "E2E_EXPECT_SHA=$style_new"
+catalog "$free_new"
+step "A newer $free_name commit arrives through Automatic updates" update.py E2E_HOW=auto
+step "$free_name is updated to the newer commit" verify_installed.py "E2E_EXPECT_SHA=$free_new"
 
 catalog "$bad_sha"
 step "Update on a commit GitHub cannot give" update.py E2E_HOW=button
-step "The refusal is on the card and the code is kept" verify_refused.py "E2E_EXPECT_SHA=$style_new"
-catalog "$style_new"
+step "The refusal is on the card and the code is kept" verify_refused.py "E2E_EXPECT_SHA=$free_new"
+catalog "$free_new"
 
 # A new container on the same volume: a restart, or an image update.
-docker rm -f "$net-odoo" >/dev/null
-start_odoo || fail "Odoo starts again on the same data volume"
-pass "Odoo starts again on the same data volume"
-step "Open Style survives the restart and loads" after_restart.py "E2E_EXPECT_SHA=$style_new"
+restart() {
+  docker rm -f "$net-odoo" >/dev/null
+  start_odoo || fail "Odoo starts again on the same data volume"
+  pass "Odoo starts again on the same data volume"
+}
+restart
+step "$free_name survives the restart and loads" after_restart.py "E2E_EXPECT_SHA=$free_new"
 
-pings="$(python3 - "$work/calls.jsonl" <<'EOF'
+pings="$(python3 - "$work/calls.jsonl" "$free_key" <<'EOF'
 import json, sys
 calls = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
 pings = [c["body"] for c in calls if c["path"] == "/api/v1/apps/ping" and c["method"] == "POST"]
 good = [
     p for p in pings
-    if isinstance(p, dict) and p.get("app") == "style_pro" and p.get("event") in ("install", "update")
+    if isinstance(p, dict) and p.get("app") == sys.argv[2] and p.get("event") in ("install", "update")
     and p.get("id") and p.get("version") and p.get("series")
 ]
 for p in pings:
@@ -206,6 +231,19 @@ EOF
 echo "$pings" | sed '$d'
 [[ "$(echo "$pings" | tail -1)" -gt 0 ]] || fail "An anonymous ping reached the platform"
 pass "An anonymous ping reached the platform"
+
+# AI Pro: a paid app with pinned Python packages. Paid apps connect first;
+# the step stands in for an approved pairing of an Odoo no provider of ours
+# hosts, as the unit tests do. Last, as it leaves this Odoo connected.
+if [[ -n "$ai_sha" ]]; then
+  step "Activate on AI Pro, connected and not hosted by us" install_ai.py
+  step "AI Pro installs its Python packages and then itself" verify_ai.py "E2E_EXPECT_SHA=$ai_sha"
+  restart
+  step "AI Pro loads after the restart, with its packages" after_restart_ai.py "E2E_EXPECT_SHA=$ai_sha"
+else
+  results+=("skip  AI Pro has no $series branch")
+  echo "skip: AI Pro has no $series branch"
+fi
 
 summary
 echo "All steps passed."

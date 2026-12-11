@@ -25,8 +25,8 @@ and put the `pan_apps` folder in your addons path. Then update the Apps
 list and install Pantalytics Apps.
 
 **Free apps need no account.** Apps > Pantalytics Apps lists our apps.
-Activate on a free app (such as Open Style) installs it in one step,
-without signing in.
+Activate on a free app (such as Open Style, or MCP Pro Governance on
+Odoo 18) installs it in one step, without signing in.
 
 **Paid apps connect once.** Activate on a paid app (such as Mail Pro)
 first asks you to connect this Odoo to a Pantalytics account, for the
@@ -37,8 +37,8 @@ the same connection.
 GitHub repository, at the exact commit our catalog names, and refuses a
 download that does not match. It unpacks the app into Odoo's own data
 folder, `<data_dir>/addons/<version>` (in the official Docker image:
-`/var/lib/odoo/addons/19.0`). Odoo already has that folder on its addons
-path. In Docker, keep `/var/lib/odoo` on a volume, so your apps survive a
+`/var/lib/odoo/addons/19.0` on Odoo 19). Odoo already has that folder on
+its addons path. In Docker, keep `/var/lib/odoo` on a volume, so your apps survive a
 restart and an image update.
 
 **Updates.** With Automatic updates on (Apps settings) a new version is
@@ -46,10 +46,12 @@ downloaded and installed by the daily sync. With it off, the app shows
 Update.
 
 **Python packages for AI Pro.** AI Pro needs Python packages Odoo does not
-ship. `pan_apps` installs the pinned versions with pip into a folder of
-its own in the data folder and never touches Odoo's own packages. This
-needs `pip` on the server. If a package clashes with one Odoo already
-has, the install stops and names the package.
+ship. `pan_apps` installs the versions our catalog pins with pip into a
+folder of its own, `<data_dir>/pan_apps_python/<version>`, and puts that
+folder first on Python's path. Odoo's own packages stay where they are,
+but the pinned versions are the ones Odoo loads, among them the newer
+`cryptography` and `pyOpenSSL` AI Pro needs. This needs `pip` on the
+server; without it, or when pip fails, the app's card says why.
 
 **Odoo.sh.** Odoo.sh builds every branch from your git repository, so
 code added next to it would be missing on the next build. On Odoo.sh,
