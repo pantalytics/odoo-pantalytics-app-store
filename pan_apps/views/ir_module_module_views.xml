@@ -116,4 +116,22 @@
             </xpath>
         </field>
     </record>
+
+    <!-- Which store a card comes from is a filter in the search bar, so the
+         choice shows as a facet next to "Apps"; the side panel keeps only
+         the categories. -->
+    <record id="view_module_filter_store" model="ir.ui.view">
+        <field name="name">Apps search: store filters</field>
+        <field name="model">ir.module.module</field>
+        <field name="inherit_id" ref="base_import_module.view_module_filter_apps_inherit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//searchpanel/field[@name='module_type']" position="replace"/>
+            <xpath expr="//filter[@name='extra']" position="after">
+                <separator/>
+                <filter name="pantalytics" string="Pantalytics Apps" domain="[('module_type', '=', 'pantalytics')]"/>
+                <filter name="official" string="Official Apps" domain="[('module_type', '=', 'official')]"/>
+                <filter name="industries" string="Industries" domain="[('module_type', '=', 'industries')]"/>
+            </xpath>
+        </field>
+    </record>
 </odoo>
