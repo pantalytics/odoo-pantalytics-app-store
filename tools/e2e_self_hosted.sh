@@ -237,9 +237,11 @@ pass "An anonymous ping reached the platform"
 # hosts, as the unit tests do. Last, as it leaves this Odoo connected.
 if [[ -n "$ai_sha" ]]; then
   step "Activate on AI Pro, connected and not hosted by us" install_ai.py
-  step "AI Pro installs its Python packages and then itself" verify_ai.py "E2E_EXPECT_SHA=$ai_sha"
+  step "pip installs AI Pro's Python packages, then the card asks for a restart" verify_ai_restart.py
   restart
-  step "AI Pro loads after the restart, with its packages" after_restart_ai.py "E2E_EXPECT_SHA=$ai_sha"
+  step "After the restart AI Pro installs; Odoo runs on its packages from the start" verify_ai.py "E2E_EXPECT_SHA=$ai_sha"
+  restart
+  step "AI Pro loads after another restart, with its packages" after_restart_ai.py "E2E_EXPECT_SHA=$ai_sha"
 else
   results+=("skip  AI Pro has no $series branch")
   echo "skip: AI Pro has no $series branch"
