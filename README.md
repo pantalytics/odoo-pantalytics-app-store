@@ -53,8 +53,8 @@ has, the install stops and names the package.
 
 **Odoo.sh.** Odoo.sh builds every branch from your git repository, so
 code added next to it would be missing on the next build. On Odoo.sh,
-add the app's repository as a git submodule instead; the app's card
-shows how.
+add the app's repository as a git submodule of your project instead.
+Activate there tells you which repository and branch to add.
 
 **Several servers.** Not supported yet. The code lands on the disk of
 the server that handled the click; other servers behind the same
@@ -63,8 +63,8 @@ database do not get it. Most self-hosted Odoos run on one server.
 **Anonymous counting.** On each install and update `pan_apps` sends one
 anonymous ping: a random id for this database, the app, its version and
 your Odoo version. No names, no addresses, no data from your database.
-It is how we count installs that come straight from GitHub. Turn it off
-in Settings, Pantalytics Apps.
+It is how we count installs that come straight from GitHub. Turn off
+Anonymous usage in Settings, Pantalytics Apps.
 
 ## Layout
 

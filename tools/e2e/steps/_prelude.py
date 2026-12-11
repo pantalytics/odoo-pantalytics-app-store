@@ -47,10 +47,11 @@ def read_store():
 
 
 def update(record):
-    """What Update does, or the daily sync with Automatic updates on."""
-    if record.pan_update_available:
-        return record.action_pan_update()
-    return None
+    """E2E_HOW=auto: what the store's cron does with Automatic updates on.
+    E2E_HOW=button: Update on the app's card."""
+    if os.environ.get("E2E_HOW") == "auto":
+        return Module._pan_auto_update()
+    return record.action_pan_update()
 
 
 def done(name):

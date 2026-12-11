@@ -8,6 +8,7 @@
 # Steps run as `odoo shell` scripts (tools/e2e/steps). Exits non-zero on the
 # first failure. Docker and git are all it needs. ODOO_IMAGE / PG_IMAGE
 # override the images (e.g. a registry mirror), as in ci_test.sh.
+# E2E_STOP_AFTER=<step script> stops after that step, e.g. catalog.py.
 #
 # Behind an HTTPS proxy on this machine's loopback (a sandbox), Odoo runs on
 # the host network so it can reach the proxy; it then finds the database and
@@ -76,6 +77,8 @@ catalog "$style_old"
 proxy="${HTTPS_PROXY:-${https_proxy:-}}"
 host_mode=
 [[ "$proxy" =~ ://(127\.0\.0\.1|localhost|\[::1\])[:/] ]] && host_mode=1
+# E2E_NETWORK=bridge|host overrides the guess.
+case "${E2E_NETWORK:-}" in bridge) host_mode= ;; host) host_mode=1 ;; esac
 pg_port="$(free_port)"
 stub_port="$(free_port)"
 http_port=8069
@@ -155,6 +158,11 @@ step() {
   echo "$out" | sed 's/^/  /'
   grep -q "^E2E-STEP-OK ${script%.py}\$" <<<"$out" || fail "$label"
   pass "$label"
+  if [[ "${E2E_STOP_AFTER:-}" == "$script" ]]; then
+    summary
+    echo "Stopped after $script (E2E_STOP_AFTER)."
+    exit 0
+  fi
 }
 
 start_odoo || fail "Odoo serves /web/login"
@@ -167,11 +175,11 @@ step "Activate on Mail Pro (paid) asks to connect" install_paid.py
 step "Mail Pro is not installed before connecting" verify_paid.py
 
 catalog "$style_new"
-step "A newer Open Style commit in the catalog is taken" update.py
+step "A newer Open Style commit arrives through Automatic updates" update.py E2E_HOW=auto
 step "Open Style is updated to the newer commit" verify_installed.py "E2E_EXPECT_SHA=$style_new"
 
 catalog "$bad_sha"
-step "A commit GitHub cannot give is tried" update.py
+step "Update on a commit GitHub cannot give" update.py E2E_HOW=button
 step "The refusal is on the card and the code is kept" verify_refused.py "E2E_EXPECT_SHA=$style_new"
 catalog "$style_new"
 
