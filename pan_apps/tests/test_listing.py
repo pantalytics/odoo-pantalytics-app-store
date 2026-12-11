@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """An app's page: the listing the store sends, for our apps and Odoo's."""
 
 from odoo.tests import tagged
