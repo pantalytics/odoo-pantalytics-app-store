@@ -121,6 +121,8 @@ class IrModuleModule(models.Model):
                 if isinstance(app, dict)
             ],
         )
+        if self._pan_path() == "hosted":
+            self._pan_drop_shadowed_copies()
         self._pan_apply_store(answer)
         link.sudo().write({"last_sync": fields.Datetime.now()})
 
@@ -175,6 +177,7 @@ class IrModuleModule(models.Model):
                 state, error = "installing", record.pan_store_error or False
             elif queued.get(name) == "update":
                 updating, update = True, False
+                error = record.pan_store_error or False
             vals = {
                 "module_type": "pantalytics",
                 "pan_store_key": key,
@@ -327,13 +330,11 @@ class IrModuleModule(models.Model):
         path = self._pan_path()
         if path == "blocked":
             raise UserError(_(CONNECT_MESSAGE))
-        if path in ("self", "unknown"):
+        if path == "self":
             self.ensure_one()
-            if path == "self":
-                self._pan_refuse_on_odoo_sh()
-            if path == "unknown" or not self.pan_paid or self._pan_connected():
-                # The cron installs it (and, for unknown, first reads the
-                # store again).
+            self._pan_refuse_on_odoo_sh()
+            if not self.pan_paid or self._pan_connected():
+                # The cron installs it.
                 self._pan_queue("install")
                 return self._pan_installing()
         if not self._pan_connected():
@@ -418,10 +419,9 @@ class IrModuleModule(models.Model):
         if path == "blocked":
             raise UserError(_(CONNECT_MESSAGE))
         ours = self.filtered("pan_store_key")
-        if path in ("self", "unknown"):
-            if path == "self":
-                for module in ours:
-                    module._pan_refuse_on_odoo_sh()
+        if path == "self":
+            for module in ours:
+                module._pan_refuse_on_odoo_sh()
             ours._pan_queue("update")
             return {"type": "ir.actions.client", "tag": "reload"}
         ours._pan_update_hosted()

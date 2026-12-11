@@ -17,14 +17,12 @@ def _addons_dir():
 
 
 def _at_load():
-    """For every process that loads this module (see models/self_install.py
-    and models/fresh_code.py): the Python packages an app installed, the
-    registry build that loads new app code, and a swap a killed process
-    left half done put right. Never in the way of Odoo's start."""
-    try:
-        self_install.add_python_path(tools.config["data_dir"], release.series)
-    except Exception:  # noqa: BLE001
-        _logger.exception("[Apps] could not add the apps' Python packages")
+    """For every process that loads this module (see models/fresh_code.py
+    and models/self_install.py): the registry build that loads new app
+    code, and a swap a killed process left half done put right. The apps'
+    Python packages are not touched here: they are active from Python's
+    start, or not at all in this process. Never in the way of Odoo's
+    start."""
     fresh_code.install(_addons_dir)
     try:
         stage = self_install.staging_dir(tools.config["data_dir"], release.series)

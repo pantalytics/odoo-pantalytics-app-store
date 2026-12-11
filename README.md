@@ -46,12 +46,23 @@ downloaded and installed by the daily sync. With it off, the app shows
 Update.
 
 **Python packages for AI Pro.** AI Pro needs Python packages Odoo does not
-ship. `pan_apps` installs the versions our catalog pins with pip into a
-folder of its own, `<data_dir>/pan_apps_python/<version>`, and puts that
-folder first on Python's path. Odoo's own packages stay where they are,
-but the pinned versions are the ones Odoo loads, among them the newer
-`cryptography` and `pyOpenSSL` AI Pro needs. This needs `pip` on the
-server; without it, or when pip fails, the app's card says why.
+ship. `pan_apps` installs the versions our catalog pins with pip, in a
+process of its own, into a folder of its own,
+`<data_dir>/pan_apps_python/<version>/<set>`. The pinned versions replace
+some of Odoo's own (AI Pro needs a newer `cryptography` and `pyOpenSSL`),
+so they must be loaded before Odoo starts importing: `pan_apps` adds a
+`.pth` file to the site-packages of the user Odoo runs as (in the official
+Docker image `/var/lib/odoo/.local/lib/python3.12/site-packages`, on the
+data volume), which puts the folder first on Python's path when Python
+starts. AI Pro's card then says **Restart Odoo to finish installing AI
+Pro**; after the restart the install finishes by itself within a minute.
+A running Odoo never switches packages. This needs `pip` on the server;
+without it, or when pip fails, the card says why.
+
+If Python does not read the user site-packages for Odoo (Odoo runs as
+root, in a virtualenv, or with `PYTHONNOUSERSITE` set), the card names the
+folder: set `PYTHONPATH=<that folder>` for Odoo, restart it and press
+Activate again.
 
 **Odoo.sh.** Odoo.sh builds every branch from your git repository, so
 code added next to it would be missing on the next build. On Odoo.sh,

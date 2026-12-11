@@ -8,12 +8,17 @@ on that path until the platform, while connected, explicitly says
 (`code_elsewhere`). An Odoo whose link exists but is no longer active
 (revoked, refused, another database) installs nothing: it is told to
 connect again. A connected Odoo the platform has not said anything about
-yet (the first read of the store failed) waits: the cron reads the store
-again before it installs. Any other Odoo, not connected and never hosted
-or connected and not hosted, installs the app itself: the code of the
+yet takes the hosted path, as before the platform said `hosted` at all (a
+platform not updated yet answers a self-hosted one 409 not_hosted, on the
+card, until its next sync says `hosted: false`). Any other Odoo, not
+connected and never hosted or connected and not hosted, installs the app
+itself: the code of the
 commit the catalog names comes from GitHub, lands in Odoo's own addons
 folder (see `self_install`) and Odoo installs it the way it installs any
-module. A free app needs no connection; a paid one connects first.
+module. A free app needs no connection; a paid one connects first. A
+hosted Odoo drops the copies of our modules it placed itself earlier that
+the provider's repository now also has (`_pan_drop_shadowed_copies`):
+ours come first on the addons path and would hide the provider's.
 
 **In the cron process, one at a time.** Activate and Update only queue the
 work (`pan_apps.queued.<module>`, the card says Installing or Updating)
@@ -24,9 +29,24 @@ process, once Odoo released the job's lock on its ir_cron row
 the job would wait on that row, since installing a module can rewrite
 every ir_cron row (AI Pro does). It holds the lock of the shared addons
 folder (`self_install.locked`). Nothing long runs in a request, or in the
-transaction that accepts a key. Before it touches Odoo's modules it checks,
-as Odoo does, that no other module operation is pending and no scheduled
-action is running; if one is, the work waits for the next run.
+transaction that accepts a key, or after "Run manually" of the cron (see
+`ir_cron`). Before it touches Odoo's modules it checks, as Odoo does, that
+no other module operation is pending and no scheduled action is running; if
+one is, the work waits for the next run.
+
+Odoo's time limit on a cron worker may stop the work half way. So the queue
+entry stays until the work is done or its failure is on the card, with a
+count of attempts (`MAX_ATTEMPTS`, then the card says why it gave up); pip
+runs in a process of its own (`self_install.start_pip`); and the modules
+our module operation marked to install or upgrade are written down
+(`OPERATION_PARAM`), so the next run, and the next cron job before Odoo's
+own check, puts them back as they were (`reset_interrupted`).
+
+**Python packages.** An app with packages is installed in two steps: pip
+fills the package folder and a `.pth` file makes it active from Python's
+start (see `self_install`); the card then asks to restart Odoo. Once the
+packages are active in the process that runs the cron, the app installs.
+Odoo never switches packages in a running process.
 
 A failure puts the old code back (`.pan_old`), leaves the app as it was and
 says why on its card (`pan_store_state` failed, `pan_store_error`).
@@ -56,6 +76,7 @@ has the off switch (`pan_apps.anonymous_usage`).
 """
 
 import importlib
+import json
 import logging
 import os
 import shutil
@@ -80,6 +101,15 @@ DB_COMMIT_PARAM = "pan_apps.db_commit.%s"
 FAILED_SHARED_PARAM = "pan_apps.failed_shared.%s"
 QUEUE_PARAM = "pan_apps.queued.%s"
 QUEUE_PREFIX = "pan_apps.queued."
+ATTEMPTS_PARAM = "pan_apps.attempts.%s"
+MAX_ATTEMPTS = 3
+# {module: state before} of the modules our module operation marked to
+# install or upgrade, while it runs. Read and written in SQL only.
+OPERATION_PARAM = "pan_apps.operation"
+INTERRUPTED_STATES = ("to install", "to upgrade")
+# What the install or update of an app returns while it waits (pip, a
+# restart): its queue entry stays.
+PENDING = "pending"
 PING_TIMEOUT = 5
 ODOO_SH_PATHS = ("/home/odoo/src/odoo", "/home/odoo/data")
 CONNECT_MESSAGE = "Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps."
@@ -151,6 +181,67 @@ def run_after_job(dbname, auto_update):
         _logger.exception("[Apps] the work on the apps' code failed")
 
 
+def get_operation(cr):
+    """{module: state before} our module operation in progress marked."""
+    cr.execute(
+        "SELECT value FROM ir_config_parameter WHERE key = %s", [OPERATION_PARAM]
+    )
+    row = cr.fetchone()
+    try:
+        value = json.loads(row[0]) if row and row[0] else {}
+    except ValueError:
+        value = {}
+    return value if isinstance(value, dict) else {}
+
+
+def set_operation(cr, states):
+    """Write down (or, empty, forget) what our module operation marked."""
+    cr.execute("DELETE FROM ir_config_parameter WHERE key = %s", [OPERATION_PARAM])
+    if states:
+        cr.execute(
+            "INSERT INTO ir_config_parameter (key, value) VALUES (%s, %s)",
+            [OPERATION_PARAM, json.dumps(states)],
+        )
+
+
+def reset_interrupted(cr):
+    """Put back what a module operation of ours left marked when its
+    process was stopped (Odoo's time limit, a restart): modules still to
+    install or to upgrade get their state from before. Call with the lock
+    of the addons folder held: then no operation of ours is running."""
+    states = get_operation(cr)
+    reset = []
+    for name, state in sorted(states.items()):
+        if not isinstance(state, str) or state in MODULE_OPERATIONS:
+            continue
+        cr.execute(
+            "UPDATE ir_module_module SET state = %s WHERE name = %s AND state IN %s RETURNING name",
+            [state, name, INTERRUPTED_STATES],
+        )
+        reset += [row[0] for row in cr.fetchall()]
+    if states:
+        set_operation(cr, None)
+    if reset:
+        _logger.warning(
+            "[Apps] an interrupted install or update left %s marked; put back as they were.",
+            ", ".join(reset),
+        )
+    return reset
+
+
+def reset_interrupted_locked(cr):
+    """`reset_interrupted` for any cursor, when no process of ours works on
+    the apps' code. Commits what it put back."""
+    if not get_operation(cr):
+        return []
+    with self_install.locked(self_install.staging_dir(data_dir(), series())) as held:
+        if not held:
+            return []
+        reset = reset_interrupted(cr)
+        cr.commit()
+        return reset
+
+
 class Busy(UserError):
     """Another module operation is pending: try again at the next run."""
 
@@ -162,14 +253,16 @@ class IrModuleModule(models.Model):
 
     @api.model
     def _pan_path(self):
-        """hosted: the platform installs. self: this Odoo installs. unknown:
-        connected, the platform has not said yet. blocked: the link exists
-        but is not active."""
+        """hosted: the platform installs. self: this Odoo installs.
+        blocked: the link exists but is not active. A connected Odoo the
+        platform has said nothing about yet is hosted, as it was before the
+        platform said: a self-hosted one is told so by the platform (409
+        not_hosted) until its next sync says `hosted: false`."""
         link = self.env["pan.apps.link"].current()
         status = link.status if link else "not_connected"
         hosted = self.env["ir.config_parameter"].sudo().get_str(HOSTED_PARAM)
         if status == "active":
-            return {"1": "hosted", "0": "self"}.get(hosted, "unknown")
+            return "self" if hosted == "0" else "hosted"
         if status in ("revoked", "invalid"):
             return "blocked"
         return "hosted" if hosted == "1" else "self"
@@ -198,6 +291,45 @@ class IrModuleModule(models.Model):
                 )
                 return
         params.set_str(HOSTED_PARAM, "0")
+
+    @api.model
+    def _pan_drop_shadowed_copies(self):
+        """On the hosted path: the folders of our modules this Odoo placed
+        itself (an install before it was connected) that another addons
+        path, the provider's repository, also has. Ours come first on the
+        addons path and would hide the provider's code: they go, and the
+        next registry load takes the provider's. Never raises."""
+        try:
+            own = addons_dir()
+            names = [
+                name
+                for name in self_install.placed_commits(own)
+                if self_install.placement(own, name)
+            ]
+            shadowed = code_elsewhere(names, own, odoo.addons.__path__)
+            if not shadowed:
+                return []
+            stage = self_install.staging_dir(data_dir(), series())
+            with self_install.locked(stage) as held:
+                if not held:
+                    return []
+                dropped = self_install.drop_copies(own, stage, shadowed)
+            if dropped:
+                reload_code_caches(own)
+                params = self.env["ir.config_parameter"].sudo()
+                for name in dropped:
+                    params.set_str(DB_COMMIT_PARAM % name, False)
+                    params.set_str(FAILED_SHARED_PARAM % name, False)
+                _logger.warning(
+                    "[Apps] removed this Odoo's own copy of %s: the provider's repository has it, and it loads from there from the next registry load.",
+                    ", ".join(dropped),
+                )
+            return dropped
+        except Exception:  # noqa: BLE001 - never in the way of the sync
+            _logger.exception(
+                "[Apps] could not check for copies the provider's code replaces"
+            )
+            return []
 
     @api.model
     def _pan_auto_update_on(self):
@@ -246,6 +378,7 @@ class IrModuleModule(models.Model):
         params = self.env["ir.config_parameter"].sudo()
         for module in self:
             params.set_str(QUEUE_PARAM % module.name, operation)
+            params.set_str(ATTEMPTS_PARAM % module.name, False)
             if operation == "install":
                 vals = {"pan_store_state": "installing", "pan_store_error": False}
             else:
@@ -269,7 +402,9 @@ class IrModuleModule(models.Model):
 
     @api.model
     def _pan_dequeue(self, name):
-        self.env["ir.config_parameter"].sudo().set_str(QUEUE_PARAM % name, False)
+        params = self.env["ir.config_parameter"].sudo()
+        params.set_str(QUEUE_PARAM % name, False)
+        params.set_str(ATTEMPTS_PARAM % name, False)
 
     @api.model
     def _pan_commit(self):
@@ -310,40 +445,73 @@ class IrModuleModule(models.Model):
             ) from error
 
     @api.model
+    def _pan_auto_update_due(self, auto_update):
+        """Automatic updates have something to do on this run."""
+        return bool(
+            auto_update
+            and self._pan_self_path()
+            and self._pan_auto_update_on()
+            and self.sudo().search_count(
+                [("pan_store_key", "!=", False), ("pan_update_available", "=", True)],
+                limit=1,
+            )
+        )
+
+    @api.model
+    def _pan_has_self_work(self, auto_update=False):
+        """Anything for `_pan_self_work`: queued work, an interrupted module
+        operation of ours, code another database updated, an automatic
+        update."""
+        return bool(
+            self._pan_queued()
+            or get_operation(self.env.cr)
+            or self._pan_db_behind()
+            or self._pan_auto_update_due(auto_update)
+        )
+
+    @api.model
     def _pan_self_work_soon(self, auto_update=False):
         """`_pan_self_work` after this cron job when called from one (see
-        `run_after_job`), else now."""
+        `run_after_job`), else now. A cron job with nothing to do asks for
+        nothing: no cursor is opened after it."""
         if self.env.context.get("cron_id") and not odoo.modules.module.current_test:
-            dbname = self.env.cr.dbname
-            AFTER_JOB[dbname] = AFTER_JOB.get(dbname, False) or auto_update
+            if self._pan_has_self_work(auto_update):
+                dbname = self.env.cr.dbname
+                AFTER_JOB[dbname] = AFTER_JOB.get(dbname, False) or auto_update
             return
         self._pan_self_work(auto_update=auto_update)
 
     @api.model
     def _pan_run_queued(self, name, operation):
-        """Run one queued install or update. Never raises."""
+        """Run one queued install or update. Its queue entry stays until it
+        is done or its failure is on the card: a process stopped half way
+        (Odoo's time limit) leaves it for the next run, `MAX_ATTEMPTS`
+        times. Never raises."""
         Module = self.sudo()
         record = Module.search([("name", "=", name), ("pan_store_key", "!=", False)])
         if not record:
             self._pan_dequeue(name)
             return
         path = self._pan_path()
-        if path == "unknown":
-            link = self.env["pan.apps.link"].current()
-            reason = _(
-                "Waiting for Pantalytics to say how this Odoo is hosted; tried again every minute."
-            )
-            if link and link.last_error:
-                reason = f"{reason} {link.last_error}"
-            record.write({"pan_store_error": reason[:500]})
-            return
         try:
             self._pan_refuse_when_busy(exclude=[name])
         except Busy as error:
             record.write({"pan_store_error": str(error)[:500]})
             return
-        self._pan_dequeue(name)
+        params = self.env["ir.config_parameter"].sudo()
+        try:
+            attempts = int(params.get_str(ATTEMPTS_PARAM % name) or 0)
+        except ValueError:
+            attempts = 0
+        if attempts >= MAX_ATTEMPTS:
+            self._pan_dequeue(name)
+            self._pan_fail(record.id, self._pan_gave_up(record, operation, attempts))
+            self._pan_commit()
+            return
+        # Counted before the work, so a process stopped in it counts.
+        params.set_str(ATTEMPTS_PARAM % name, str(attempts + 1))
         self._pan_commit()
+        result = None
         try:
             if path == "blocked":
                 raise UserError(_(CONNECT_MESSAGE))
@@ -353,14 +521,30 @@ class IrModuleModule(models.Model):
                 else:
                     record._pan_update_hosted()
             elif operation == "install":
-                record._pan_self_install()
+                result = record._pan_self_install()
             else:
-                record._pan_self_update()
+                result = record._pan_self_update()
         except Exception as error:  # noqa: BLE001 - shown on the card
             _logger.warning("[Apps] %s of %s failed: %s", operation, name, error)
             self._pan_undo_transaction()
             self._pan_fail(record.id, error)
+        params = self.env["ir.config_parameter"].sudo()
+        if result == PENDING:
+            # Waiting (pip, a restart) is not an attempt.
+            params.set_str(ATTEMPTS_PARAM % name, str(attempts) if attempts else False)
+        else:
+            self._pan_dequeue(name)
         self._pan_commit()
+
+    @api.model
+    def _pan_gave_up(self, record, operation, attempts):
+        what = _("Installing") if operation == "install" else _("Updating")
+        return _(
+            "%(what)s %(app)s was stopped %(times)s times before it finished, most likely by Odoo's time limit for scheduled actions (limit_time_real_cron, else limit_time_real). Raise that limit, restart Odoo and try again.",
+            what=what,
+            app=record.shortdesc or record.name,
+            times=attempts,
+        )
 
     # ---- several databases, one folder ---------------------------------
 
@@ -451,10 +635,8 @@ class IrModuleModule(models.Model):
         with code another database updated, the queued installs and updates,
         and (`auto_update`) Automatic updates. Without the lock, nothing:
         the next run does it."""
-        queued = self._pan_queued()
-        behind = self._pan_db_behind()
         auto = auto_update and self._pan_self_path() and self._pan_auto_update_on()
-        if not (queued or behind or auto):
+        if not (self._pan_has_self_work(auto_update) or auto):
             return
         stage = self_install.staging_dir(data_dir(), series())
         with self_install.locked(stage) as held:
@@ -464,6 +646,9 @@ class IrModuleModule(models.Model):
                 )
                 return
             self_install.recover(addons_dir(), stage)
+            if reset_interrupted(self.env.cr):
+                self.env.invalidate_all()
+            self._pan_commit()
             reload_code_caches(addons_dir())
             behind = self._pan_db_behind()
             if behind:
@@ -485,25 +670,96 @@ class IrModuleModule(models.Model):
             return False
         return bool(Manifest.for_addon(name, display_warning=False))
 
+    def _pan_python_ready(self, operation):
+        """The app's Python packages, in steps over cron runs: pip in a
+        process of its own, then a `.pth` that makes the folder active from
+        Python's start, then a restart of Odoo. Returns None once the
+        packages are active in this process (the app can be installed), or
+        why it waits (on the card). Raises what the person must fix."""
+        self.ensure_one()
+        lines, lock = self_install.python_for(self.pan_source, series())
+        parsed = self_install.parse_python(lines, lock)
+        if not parsed:
+            return None
+        key = self_install.lock_key(parsed, lock)
+        folder = self_install.packages_dir(data_dir(), series(), key)
+        app = self.shortdesc or self.name
+        if self_install.packages_active(folder):
+            removed = self_install.remove_other_sets(data_dir(), series(), key)
+            if removed:
+                _logger.info("[Apps] removed unused Python package sets %s", removed)
+            return None
+        if not self_install.packages_installed(folder):
+            if not self_install.pip_available():
+                raise self_install.SelfInstallError(
+                    _(
+                        "This app needs Python packages (%(packages)s) and pip is not installed for the Python Odoo runs on (%(python)s). Install pip and try again.",
+                        packages=", ".join(r for _n, _v, r in parsed)[:200],
+                        python=self_install.sys.executable,
+                    )
+                )
+            stage = self_install.staging_dir(data_dir(), series())
+            job = self_install.pip_job(stage, key)
+            status, detail = self_install.pip_status(job)
+            if status == "failed":
+                shutil.rmtree(job, ignore_errors=True)
+                raise self_install.SelfInstallError(
+                    _("pip could not install the app's Python packages: %s", detail)
+                )
+            if status in ("none", "running"):
+                if status == "none":
+                    self_install.start_pip(parsed, lock, job)
+                    _logger.info("[Apps] pip installs the Python packages of %s", app)
+                return _(
+                    "Installing the Python packages of %s with pip; this takes a few minutes.",
+                    app,
+                )
+            self_install.finish_pip(job, folder, parsed)
+            _logger.info("[Apps] the Python packages of %s are in %s", app, folder)
+        site_dir, why = self_install.user_site()
+        if not site_dir:
+            raise self_install.SelfInstallError(
+                _(
+                    "%(app)s's Python packages are installed, but pan_apps cannot have Python load them at Odoo's start: %(why)s. Set PYTHONPATH=%(folder)s for Odoo, restart Odoo and press %(button)s again.",
+                    app=app,
+                    why=why,
+                    folder=folder,
+                    button=_("Activate") if operation == "install" else _("Update"),
+                )
+            )
+        self_install.write_pth(site_dir, series(), folder)
+        if operation == "install":
+            return _(
+                "Restart Odoo to finish installing %s: its Python packages load at start.",
+                app,
+            )
+        return _(
+            "Restart Odoo to finish updating %s: its Python packages load at start.",
+            app,
+        )
+
+    def _pan_waiting(self, operation, message):
+        """The card says why the install or update waits."""
+        vals = {"pan_store_error": message[:500]}
+        if operation == "install":
+            vals["pan_store_state"] = "installing"
+        else:
+            vals.update({"pan_updating": True, "pan_update_available": False})
+        self.sudo().write(vals)
+        return PENDING
+
     def _pan_place(self, known):
-        """Download the app's code, install its Python packages and swap
-        its folders in (with the lock held). Returns (swap, {module:
-        manifest}, the pins pip installed)."""
+        """Download the app's code and swap its folders in (with the lock
+        held). Returns (swap, {module: manifest})."""
         self.ensure_one()
         source = self.pan_source
         stage = self_install.staging_dir(data_dir(), series())
         work = self_install.workdir(stage)
-        pins = []
         try:
             modules = self_install.fetch(source, series(), self.name, work, known)
             place, kept = self_install.to_place(modules, addons_dir(), self.name)
             for name in kept:
                 modules.pop(name)
-            python, lock = self_install.python_for(source, series())
-            if python:
-                pins = self_install.install_python(
-                    python, self_install.python_dir(data_dir(), series()), lock=lock
-                )
             swap = self_install.Swap(addons_dir(), stage)
             try:
                 swap.place(place, app=self.name, series=series())
@@ -516,7 +772,7 @@ class IrModuleModule(models.Model):
             shutil.rmtree(work, ignore_errors=True)
         reload_code_caches(addons_dir())
         manifests = {name: entry[1] for name, entry in modules.items()}
-        return swap, manifests, pins
+        return swap, manifests
 
     def _pan_odoo_install(self):
         """Odoo's own install of these modules: commits, reloads the
@@ -549,10 +805,30 @@ class IrModuleModule(models.Model):
                     "Odoo is processing another module operation or a scheduled action; try again in a minute."
                 )
             ) from error
+        cr.execute("SELECT name, state FROM ir_module_module")
+        before = dict(cr.fetchall())
         function(self)
+        self.env.flush_all()
+        # What this operation marks, written down with the marks: a process
+        # stopped in the registry build leaves them, and the next run puts
+        # them back (`reset_interrupted`).
+        cr.execute(
+            "SELECT name FROM ir_module_module WHERE state IN %s",
+            [INTERRUPTED_STATES],
+        )
+        marked = {
+            name: before.get(name) or "uninstalled"
+            for (name,) in cr.fetchall()
+            if before.get(name) not in MODULE_OPERATIONS
+        }
+        set_operation(cr, marked)
         cr.commit()
-        odoo.modules.registry.Registry.new(cr.dbname, update_module=True)
-        cr.commit()
+        try:
+            odoo.modules.registry.Registry.new(cr.dbname, update_module=True)
+        finally:
+            # Done or failed (Odoo put the states back): nothing to undo.
+            set_operation(cr, None)
+            cr.commit()
         return {"type": "ir.actions.client", "tag": "reload"}
 
     @api.model
@@ -632,7 +908,7 @@ class IrModuleModule(models.Model):
         }
 
     @api.model
-    def _pan_after_failure(self, swap, manifests, states, placed, pins):
+    def _pan_after_failure(self, swap, manifests, states, placed):
         """Put the old code back after a failed module operation, except
         what Odoo finished, and forget the Python of what was placed."""
         self._pan_undo_transaction()
@@ -641,24 +917,21 @@ class IrModuleModule(models.Model):
         reload_code_caches(addons_dir())
         purge_python(placed)
         self._pan_record_db_commits(finished)
-        if pins:
-            _logger.info(
-                "[Apps] the Python packages %s pip installed stay in %s; without the app they are not used.",
-                ", ".join(pins),
-                self_install.python_dir(data_dir(), series()),
-            )
 
     def _pan_self_install(self):
         """Install this app from its code on GitHub, in the cron with the
         lock held. Never raises for the install itself: a failure is on the
-        card."""
+        card. Returns PENDING while it waits for its Python packages."""
         self.ensure_one()
         self._pan_refuse_on_copy()
         self._pan_refuse_on_odoo_sh()
         module_id, name, key = self.id, self.name, self.pan_store_key
         before = set(self.sudo().search([]).mapped("name"))
         try:
-            swap, manifests, pins = self._pan_place(self._pan_known_for_install)
+            waiting = self._pan_python_ready("install")
+            if waiting:
+                return self._pan_waiting("install", waiting)
+            swap, manifests = self._pan_place(self._pan_known_for_install)
         except Exception as error:  # noqa: BLE001 - shown on the card
             _logger.warning("[Apps] downloading %s failed: %s", name, error)
             return self._pan_fail(module_id, error)
@@ -670,7 +943,7 @@ class IrModuleModule(models.Model):
             action = self._pan_odoo_install()
         except Exception as error:  # noqa: BLE001 - shown on the card
             _logger.warning("[Apps] installing %s failed", name, exc_info=True)
-            self._pan_after_failure(swap, manifests, states, placed, pins)
+            self._pan_after_failure(swap, manifests, states, placed)
             return self._pan_fail(module_id, error, new_names)
         swap.finish()
         self._pan_record_db_commits(manifests)
@@ -683,7 +956,8 @@ class IrModuleModule(models.Model):
     def _pan_self_update(self):
         """Bring an app we installed here to the catalog's commit, in the
         cron with the lock held. Never raises for the update itself: a
-        failure is on the card, and the old code is back."""
+        failure is on the card, and the old code is back. Returns PENDING
+        while it waits for its Python packages."""
         self.ensure_one()
         self._pan_refuse_on_copy()
         self._pan_refuse_on_odoo_sh()
@@ -692,7 +966,10 @@ class IrModuleModule(models.Model):
         failed_param = FAILED_UPDATE_PARAM % name
         target = self._pan_series_commit(self.pan_source)
         try:
-            swap, manifests, pins = self._pan_place(self._pan_known_for_update)
+            waiting = self._pan_python_ready("update")
+            if waiting:
+                return self._pan_waiting("update", waiting)
+            swap, manifests = self._pan_place(self._pan_known_for_update)
         except Exception as error:  # noqa: BLE001 - shown on the card
             _logger.warning("[Apps] downloading %s failed: %s", name, error)
             params.set_str(failed_param, target or "")
@@ -709,7 +986,7 @@ class IrModuleModule(models.Model):
             action = installed._pan_odoo_upgrade()
         except Exception as error:  # noqa: BLE001 - shown on the card
             _logger.warning("[Apps] updating %s failed", name, exc_info=True)
-            self._pan_after_failure(swap, manifests, states, placed, pins)
+            self._pan_after_failure(swap, manifests, states, placed)
             purge_python(names)
             params = self.env["ir.config_parameter"].sudo()
             params.set_str(failed_param, target or "")
@@ -757,7 +1034,9 @@ class IrModuleModule(models.Model):
             if params.get_str(FAILED_UPDATE_PARAM % module.name) == target:
                 continue
             try:
-                module._pan_self_update()
+                if module._pan_self_update() == PENDING:
+                    # It waits for pip or a restart: the queue follows it up.
+                    params.set_str(QUEUE_PARAM % module.name, "update")
             except Exception as error:  # noqa: BLE001 - logged, never raised
                 _logger.warning("[Apps] updating %s failed: %s", module.name, error)
                 self._pan_undo_transaction()
