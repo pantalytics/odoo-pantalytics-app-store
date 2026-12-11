@@ -52,24 +52,31 @@ not by hiding the code.
 
 **Which path.** If the platform knows this Odoo as hosted by us or
 Cloudpepper, the install goes the current way: the provider attaches the
-repository. Otherwise `pan_apps` downloads the code itself. On Odoo.sh it
+repository. Once hosted, an Odoo stays on that path until the platform,
+while connected, says `hosted: false` and no other addons path has our
+apps. A link that exists but is no longer active (revoked, refused,
+another database) installs nothing and asks to connect again; a connected
+Odoo whose hosting is not known yet (the first read of the store failed)
+waits on Installing while the cron reads the store again. Otherwise
+`pan_apps` downloads the code itself, only from repositories of
+`pantalytics` or `OCA`. On Odoo.sh it
 shows how to add the repository as a git submodule instead: Odoo.sh
 builds every branch (staging, dev) from the project's git repository in a
 fresh container, so code put next to it is missing there and the build
 fails on a module it cannot find.
 
 **Python packages.** Only AI Pro needs packages Odoo does not ship
-(`pydantic-ai-slim`, `markdown2`). `pan_apps` installs the versions the
-catalog pins with `pip install --target <data_dir>/pan_apps_python/<series>`,
-a folder of its own that it puts at the front of `sys.path`, at load and
-right after pip runs. The pins can override Odoo's own packages, and do:
-Debian's older `typing_extensions`, `cryptography` and `pyOpenSSL` would
-shadow what `pydantic-ai-slim` needs, so AI Pro's pins include
-`cryptography` and `pyOpenSSL` (the versions its CI tests with), and Odoo
-works with them. A package already imported before pip ran stays the old
-one in that process; `pan_apps` logs that Odoo should restart and goes on
-with the install. It refuses, with pip's last error lines on the card, when
-pip is not there or fails.
+(`pydantic-ai-slim`, `markdown2`). The platform sends, per series, the full
+hashed lock of them; `pan_apps` installs exactly it with `pip install
+--target <data_dir>/pan_apps_python/<series> --no-deps --only-binary=:all:
+--require-hashes -r <lock>`, a folder of its own that it puts at the front
+of `sys.path`, at load and right after pip runs. The lock overrides Odoo's
+own packages, and must: Debian's older `typing_extensions`, `cryptography`
+and `pyOpenSSL` would shadow what `pydantic-ai-slim` needs. Odoo imports
+those before any addon loads, so `pan_apps` also forgets every module the
+folder provides that was imported from elsewhere (and its submodules), at
+load and after pip: the next import takes ours. It refuses, with pip's last
+error lines on the card, when pip is not there or fails.
 
 **Counting.** An anonymous ping on install and update: a random id for
 this database, the app and the version. No personal data, and an off
@@ -78,6 +85,23 @@ switch in Settings. Without it GitHub downloads cannot be counted.
 **Several servers.** Not supported at the start: the code lands on the
 disk of the server that handled the click, the others do not have it. The
 README says so; most self-hosters run one server.
+
+**In the cron, one at a time.** Activate and Update only queue the work;
+the card says Installing. Right after the store's cron job, in the cron
+process (an install inside the job would wait on the job's own ir_cron
+row), `pan_apps` downloads, runs pip, swaps the folders and installs or
+upgrades, holding a lock file in the staging folder, and only when Odoo has
+no other module operation pending and no scheduled action running. A swap
+a killed process left half done is put back before the next one and when
+`pan_apps` loads.
+
+**Several databases, one folder.** The databases of a server share the
+addons folder. Each keeps the commit it is at per module
+(`pan_apps.db_commit.<module>`); when another database updated the code on
+disk, the cron upgrades this one to it, whatever its Automatic updates
+switch says. Every Odoo process clears Odoo's manifest cache and forgets
+the Python of an updated module before it builds a registry, so workers
+load the new code. A dependency another app placed is not replaced.
 
 **Updates.** Same package, newer version. With Automatic updates on, the
 daily sync downloads it, swaps the folder and runs the module upgrade. The
@@ -121,7 +145,8 @@ The public catalog (`GET /api/v1/apps/catalog`) and the state answer
     "requires": [
       {"repo": "https://github.com/OCA/sign", "commits": {"19.0": "<sha>"}}
     ],
-    "python": ["markdown2==2.5.3"]
+    "python": {"19.0": ["markdown2==2.5.3 --hash=sha256:<64 hex>"]},
+    "python_lock": true
   }
 }
 ```
@@ -133,7 +158,14 @@ The public catalog (`GET /api/v1/apps/catalog`) and the state answer
   `pan_apps` takes from the app's archive and the required archives the
   app's module plus every module in its `depends` closure that Odoo does
   not have yet, and nothing else.
-- `python`: pinned requirements (`name==version`), empty for most apps.
+- `repo` and every `requires` repository: GitHub, owner `pantalytics` or
+  `OCA`; anything else is refused.
+- `python`: per series, the full lock of the app's Python packages, one
+  `name==version --hash=sha256:<hex>` line per package (`{}` for most
+  apps; a series not in it installs nothing). `python_lock: true` says the
+  lines are the full lock: pip installs exactly them (`--no-deps
+  --require-hashes`). A flat list of `name==version` pins without
+  `python_lock` is still taken, with dependencies.
 - `paid`: true when the app needs a plan (Mail Pro, AI Pro, Self
   Learning). Paid apps connect first, then install the same way.
 
@@ -150,4 +182,8 @@ rate-limited per id, stores counts only.
 On this Odoo: the code goes to `<addons_data_dir>/<module>` (one folder per
 module), the installed commit in `<module>/.pan_commit`; Python packages to
 `<data_dir>/pan_apps_python/<series>`, put on `sys.path` when `pan_apps`
-loads. Odoo.sh is known by the `ODOO_STAGE` environment variable.
+loads. Where a module came from is in `<module>/.pan_source` (repository,
+series, the app that placed it). Odoo.sh is known by the `ODOO_STAGE`
+environment variable (dev, staging or production, per the Odoo community
+forum; Odoo's documentation does not list it) or by its layout,
+`/home/odoo/src/odoo` next to `/home/odoo/data`.
