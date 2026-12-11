@@ -69,7 +69,9 @@ class PanAppsIdea(models.Model):
     voted_for = fields.Boolean("Your vote this week", readonly=True)
     can_vote = fields.Boolean(compute="_compute_can_vote")
 
-    _idea_id_unique = models.Constraint("unique(idea_id)", "An idea is shown once.")
+    _sql_constraints = [
+        ("idea_id_unique", "unique(idea_id)", "An idea is shown once."),
+    ]
 
     @api.depends("state")
     def _compute_can_vote(self):

@@ -16,7 +16,7 @@ import os
 from html import escape
 
 from odoo import api, fields, models
-from odoo.modules.module import Manifest
+from odoo.modules.module import get_module_path
 from odoo.tools import format_date
 
 MIN_RATINGS = 5
@@ -129,9 +129,9 @@ class IrModuleModule(models.Model):
     # ---- the page --------------------------------------------------------
 
     def _pan_size(self):
-        manifest = Manifest.for_addon(self.name, display_warning=False)
-        if manifest:
-            return folder_size(manifest.path)
+        path = get_module_path(self.name, display_warning=False)
+        if path:
+            return folder_size(path)
         return self.pan_listing_size
 
     def _pan_stats(self):

@@ -16,29 +16,46 @@ from odoo import api, models
 from odoo.addons.base_import_module.models.ir_module import (
     _domain_asks_for_industries,
 )
-from odoo.fields import Domain
 from odoo.http import request
+from odoo.osv import expression
+
+OURS = [("pan_store_key", "!=", False)]
 
 # What Apps shows outside developer mode: our store's apps, and apps that
 # can be installed here (Enterprise apps on Community are `to_buy`).
-STORE_DOMAIN = Domain("pan_store_key", "!=", False) | (
-    Domain("application", "=", True)
-    & Domain("to_buy", "=", False)
-    & Domain("state", "!=", "uninstallable")
+STORE_DOMAIN = expression.OR(
+    [
+        OURS,
+        [
+            ("application", "=", True),
+            ("to_buy", "=", False),
+            ("state", "!=", "uninstallable"),
+        ],
+    ]
 )
 
 
-def _ours_are_apps(condition):
+def _asks_for_apps(leaf):
+    return (
+        expression.is_leaf(leaf)
+        and leaf[0] == "application"
+        and leaf[1] in ("=", "in")
+        and leaf[2] in (True, (True,), [True], {True})
+    )
+
+
+def _ours_are_apps(domain):
     """Apps' own "Apps" filter asks for `application`. Our apps are apps
     there, also the ones whose code is here with a manifest that says
     otherwise."""
-    if (
-        condition.field_expr == "application"
-        and condition.operator in ("=", "in")
-        and condition.value in (True, (True,), [True], {True})
-    ):
-        return condition | Domain("pan_store_key", "!=", False)
-    return condition
+    domain = expression.distribute_not(expression.normalize_domain(domain))
+    result = []
+    for item in domain:
+        if _asks_for_apps(item):
+            result += expression.OR([[item], OURS])
+        else:
+            result.append(item)
+    return result
 
 
 class IrModuleModule(models.Model):
@@ -59,10 +76,10 @@ class IrModuleModule(models.Model):
             return domain
         if _domain_asks_for_industries(domain or []):
             return domain
-        narrowed = Domain(domain or []).map_conditions(_ours_are_apps)
+        narrowed = _ours_are_apps(domain or [])
         if self._pan_curated():
-            narrowed &= STORE_DOMAIN
-        return list(narrowed)
+            narrowed = expression.AND([narrowed, STORE_DOMAIN])
+        return narrowed
 
     @api.model
     def web_search_read(self, domain, *args, **kwargs):

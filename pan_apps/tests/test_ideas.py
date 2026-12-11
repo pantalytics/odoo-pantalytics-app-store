@@ -121,7 +121,7 @@ class TestIdeas(TransactionCase):
 
     def test_the_menu_is_for_administrators(self):
         menu = self.env.ref("pan_apps.menu_pan_apps_ideas")
-        self.assertEqual(menu.group_ids, self.env.ref("base.group_system"))
+        self.assertEqual(menu.groups_id, self.env.ref("base.group_system"))
 
     # --- voting ---
 

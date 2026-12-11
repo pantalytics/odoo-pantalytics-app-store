@@ -103,7 +103,7 @@ class TestCuratedApps(TransactionCase):
     def test_links_to_other_stores_are_for_developer_mode(self):
         no_one = self.env.ref("base.group_no_one")
         for xmlid in ("base.menu_third_party", "base.menu_theme_store"):
-            self.assertIn(no_one, self.env.ref(xmlid).group_ids)
+            self.assertIn(no_one, self.env.ref(xmlid).groups_id)
 
     def test_the_store_choice_is_a_filter_in_the_search_bar(self):
         arch = self.env["ir.module.module"].get_view(view_type="search")["arch"]

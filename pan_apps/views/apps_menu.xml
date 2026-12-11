@@ -8,12 +8,12 @@
         <field name="context">{'search_default_app': 1, 'pan_apps_store': 1}</field>
     </record>
     <record id="base.menu_third_party" model="ir.ui.menu">
-        <field name="group_ids" eval="[Command.link(ref('base.group_no_one'))]"/>
+        <field name="groups_id" eval="[Command.link(ref('base.group_no_one'))]"/>
     </record>
     <record id="base.menu_theme_store" model="ir.ui.menu">
-        <field name="group_ids" eval="[Command.link(ref('base.group_no_one'))]"/>
+        <field name="groups_id" eval="[Command.link(ref('base.group_no_one'))]"/>
     </record>
     <record id="base.theme_store" model="ir.ui.menu">
-        <field name="group_ids" eval="[Command.link(ref('base.group_no_one'))]"/>
+        <field name="groups_id" eval="[Command.link(ref('base.group_no_one'))]"/>
     </record>
 </odoo>
