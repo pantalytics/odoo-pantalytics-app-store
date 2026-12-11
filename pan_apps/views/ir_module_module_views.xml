@@ -32,9 +32,6 @@
                     <field name="pan_card_line"/>
                 </p>
             </xpath>
-            <xpath expr="//footer/button[@name='button_immediate_install']" position="attributes">
-                <attribute name="invisible">state != 'uninstalled' or pan_store_state == 'installing'</attribute>
-            </xpath>
             <xpath expr="//footer/button[@name='button_immediate_install']" position="after">
                 <button invisible="state != 'uninstalled' or pan_store_state != 'installing'" class="btn btn-sm btn-secondary" disabled="1">Installing</button>
                 <button type="object" name="action_pan_update" class="btn btn-primary btn-sm" invisible="state != 'installed' or not pan_update_available or pan_updating" groups="base.group_system">Update</button>
@@ -76,6 +73,46 @@
                 <div class="alert alert-danger mb-0" role="alert" invisible="pan_store_state != 'failed'">
                     <field name="pan_store_error" readonly="1"/>
                 </div>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Odoo's Industries buttons are for apps.odoo.com; ours install with
+         Odoo's own Install button, which this view keeps for them. It
+         inherits base_import_module's view so it applies after it. -->
+    <record id="module_view_kanban_module_type" model="ir.ui.view">
+        <field name="name">Apps Kanban: Pantalytics apps install</field>
+        <field name="model">ir.module.module</field>
+        <field name="inherit_id" ref="base_import_module.module_view_kanban_apps_inherit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//footer/button[@name='button_immediate_install']" position="attributes">
+                <attribute name="invisible">state != 'uninstalled' or pan_store_state == 'installing' or (module_type and module_type not in ('official', 'pantalytics'))</attribute>
+            </xpath>
+            <xpath expr="(//button[@name='button_immediate_install_app'])[1]" position="attributes">
+                <attribute name="invisible">state != 'uninstalled' or module_type in ('official', 'pantalytics', False)</attribute>
+            </xpath>
+            <xpath expr="(//button[@name='button_immediate_install_app'])[2]" position="attributes">
+                <attribute name="invisible">state == 'uninstalled' or module_type in ('official', 'pantalytics', False)</attribute>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="module_form_module_type" model="ir.ui.view">
+        <field name="name">Module form: Pantalytics apps install</field>
+        <field name="model">ir.module.module</field>
+        <field name="inherit_id" ref="base_import_module.module_form_apps_inherit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='button_immediate_install']" position="attributes">
+                <attribute name="invisible">to_buy or state != 'uninstalled' or (module_type and module_type not in ('official', 'pantalytics'))</attribute>
+            </xpath>
+            <xpath expr="(//button[@name='button_immediate_install_app'])[1]" position="attributes">
+                <attribute name="invisible">state != 'uninstalled' or module_type in ('official', 'pantalytics', False)</attribute>
+            </xpath>
+            <xpath expr="(//button[@name='button_immediate_install_app'])[2]" position="attributes">
+                <attribute name="invisible">state == 'uninstalled' or module_type in ('official', 'pantalytics', False)</attribute>
+            </xpath>
+            <xpath expr="//page[@name='technical_data']" position="attributes">
+                <attribute name="invisible">module_type not in ('official', 'pantalytics')</attribute>
             </xpath>
         </field>
     </record>

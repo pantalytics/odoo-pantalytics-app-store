@@ -13,6 +13,9 @@ installs, dependencies and every other search of modules are untouched.
 """
 
 from odoo import api, models
+from odoo.addons.base_import_module.models.ir_module import (
+    _domain_asks_for_industries,
+)
 from odoo.fields import Domain
 from odoo.http import request
 
@@ -50,12 +53,16 @@ class IrModuleModule(models.Model):
 
     @api.model
     def _pan_narrow(self, domain):
+        """The domain Apps searches with, as a list: Industries sends it on
+        to Odoo's own app store as JSON, untouched."""
         if not self.env.context.get("pan_apps_store"):
             return domain
-        domain = Domain(domain or []).map_conditions(_ours_are_apps)
-        if not self._pan_curated():
+        if _domain_asks_for_industries(domain or []):
             return domain
-        return domain & STORE_DOMAIN
+        narrowed = Domain(domain or []).map_conditions(_ours_are_apps)
+        if self._pan_curated():
+            narrowed &= STORE_DOMAIN
+        return list(narrowed)
 
     @api.model
     def web_search_read(self, domain, *args, **kwargs):

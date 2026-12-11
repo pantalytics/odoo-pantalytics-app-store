@@ -65,6 +65,11 @@ class IrModuleModule(models.Model):
     pan_store_error = fields.Char(readonly=True, copy=False)
     pan_update_available = fields.Boolean(readonly=True, copy=False)
     pan_updating = fields.Boolean(readonly=True, copy=False)
+    # Apps' side panel lists these under APPS; ours come first.
+    module_type = fields.Selection(
+        selection_add=[("pantalytics", "Pantalytics Apps"), ("official",)],
+        ondelete={"pantalytics": "set default"},
+    )
 
     # ---- the store -----------------------------------------------------
 
@@ -127,6 +132,7 @@ class IrModuleModule(models.Model):
                 installed = record.state in ("installed", "to upgrade")
                 state = "installed" if installed else "available"
             vals = {
+                "module_type": "pantalytics",
                 "pan_store_key": key,
                 "pan_store_state": state,
                 "pan_store_error": (app.get("error") or "")[:500] or False,
@@ -149,7 +155,13 @@ class IrModuleModule(models.Model):
             if record.state == "uninstalled" and not code_here(record.name):
                 record.unlink()
             else:
-                record.write({"pan_store_key": False, "pan_store_state": False})
+                record.write(
+                    {
+                        "pan_store_key": False,
+                        "pan_store_state": False,
+                        "module_type": "official",
+                    }
+                )
         self._pan_apply_listings(answer.get("listings"))
 
     pan_icon_url = fields.Boolean(compute="_compute_pan_icon_url")

@@ -260,6 +260,7 @@ class TestPanApps(PanAppsCase):
         self.assertEqual(record.shortdesc, "Style Pro")
         self.assertEqual(record.pan_store_key, "style_pro")
         self.assertEqual(record.pan_store_state, "available")
+        self.assertEqual(record.module_type, "pantalytics")
 
     def test_the_catalog_is_read_once_an_hour(self):
         self.Module._cron_sync()
