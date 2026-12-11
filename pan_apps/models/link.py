@@ -266,10 +266,12 @@ class PanAppsLink(models.Model):
         except platform.PlatformError as error:
             raise UserError(str(error)) from error
 
-    def store_call(self, path, body, method="POST", refusals=None):
+    def store_call(self, path, body, method="POST", refusals=None, quiet=()):
         """One call of the store routes with this database's key. Returns
         the answer, or raises UserError with what the refusal means:
-        `refusals` first (a screen's own sentences), then REFUSALS."""
+        `refusals` first (a screen's own sentences), then REFUSALS. A status
+        in `quiet` is a state the caller handles, not a failure: it returns
+        None."""
         self.ensure_one()
         key = self.sudo().key
         if self.status != "active" or not key:
@@ -284,6 +286,8 @@ class PanAppsLink(models.Model):
         status = answer.get("status") or ""
         if code == 401:
             status = "invalid"
+        if status in quiet:
+            return None
         if status in ("revoked", "invalid", "wrong_database"):
             self.sudo().write(
                 {"status": "revoked" if status == "revoked" else "invalid"}

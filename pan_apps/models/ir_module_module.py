@@ -31,6 +31,7 @@ from odoo.exceptions import UserError
 from odoo.modules.module import Manifest
 
 from . import platform
+from .link import REFUSALS
 
 _logger = logging.getLogger(__name__)
 
@@ -83,7 +84,16 @@ class IrModuleModule(models.Model):
     def _pan_sync(self):
         """Read the store and bring the module records in line with it."""
         link = self._pan_link()
-        answer = link.store_call(platform.STATE_PATH, {})
+        answer = link.store_call(platform.STATE_PATH, {}, quiet=("not_hosted",))
+        if answer is None:
+            # An Odoo we do not host is connected all the same: its apps
+            # come from the public catalog and its host installs them.
+            self._pan_read_catalog()
+            vals = {"last_sync": fields.Datetime.now()}
+            if link.last_error == REFUSALS["not_hosted"]:
+                vals["last_error"] = False
+            link.sudo().write(vals)
+            return
         # What the server does is the switch's truth; with no app attached
         # yet it says nothing, and the switch stays as it was set.
         auto = answer.get("auto_update")

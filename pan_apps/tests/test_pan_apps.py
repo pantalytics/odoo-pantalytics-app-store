@@ -13,6 +13,7 @@ from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
 from ..models import platform
+from ..models.link import REFUSALS
 
 KEY = "mp_" + "A" * 52
 ICON = "https://mcp.example.com/admin/static/apps/pan_style_pro.png?v=1"
@@ -334,3 +335,28 @@ class TestPanApps(PanAppsCase):
         self.Module._cron_sync()
         # the platform said available again: nothing under way, synced just now
         self.assertEqual(len(self.platform.calls), before + 1)
+
+
+@tagged("post_install", "-at_install")
+class TestNotHosted(PanAppsCase):
+    """An Odoo Pantalytics does not host (Odoo.sh, Cloudpepper, self-hosted)
+    is connected like any other. The store answering `not_hosted` is what
+    such an Odoo is, not something that went wrong: Settings must not show
+    it in red, and the apps still come from the catalog. Found by the
+    end-to-end run against the real platform, 2026-12-11."""
+
+    def setUp(self):
+        super().setUp()
+        self.platform.answers[platform.STATE_PATH] = (409, {"status": "not_hosted"})
+
+    def test_connecting_an_odoo_we_do_not_host_shows_no_error(self):
+        link = self._connect()
+        self.assertEqual(link.status, "active")
+        self.assertFalse(link.last_error)
+        self.assertTrue(self._record())
+
+    def test_a_stale_not_hosted_error_is_cleared_by_the_next_sync(self):
+        link = self._connect()
+        link.sudo().last_error = REFUSALS["not_hosted"]
+        self.Module._pan_sync_guarded()
+        self.assertFalse(link.last_error)
