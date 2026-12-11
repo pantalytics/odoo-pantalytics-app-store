@@ -13,6 +13,9 @@ installs, dependencies and every other search of modules are untouched.
 """
 
 from odoo import api, models
+from odoo.addons.base_import_module.models.ir_module import (
+    _domain_asks_for_industries,
+)
 from odoo.fields import Domain
 from odoo.http import request
 
@@ -23,6 +26,19 @@ STORE_DOMAIN = Domain("pan_store_key", "!=", False) | (
     & Domain("to_buy", "=", False)
     & Domain("state", "!=", "uninstallable")
 )
+
+
+def _ours_are_apps(condition):
+    """Apps' own "Apps" filter asks for `application`. Our apps are apps
+    there, also the ones whose code is here with a manifest that says
+    otherwise."""
+    if (
+        condition.field_expr == "application"
+        and condition.operator in ("=", "in")
+        and condition.value in (True, (True,), [True], {True})
+    ):
+        return condition | Domain("pan_store_key", "!=", False)
+    return condition
 
 
 class IrModuleModule(models.Model):
@@ -37,9 +53,16 @@ class IrModuleModule(models.Model):
 
     @api.model
     def _pan_narrow(self, domain):
-        if not self._pan_curated():
+        """The domain Apps searches with, as a list: Industries sends it on
+        to Odoo's own app store as JSON, untouched."""
+        if not self.env.context.get("pan_apps_store"):
             return domain
-        return Domain(domain or []) & STORE_DOMAIN
+        if _domain_asks_for_industries(domain or []):
+            return domain
+        narrowed = Domain(domain or []).map_conditions(_ours_are_apps)
+        if self._pan_curated():
+            narrowed &= STORE_DOMAIN
+        return list(narrowed)
 
     @api.model
     def web_search_read(self, domain, *args, **kwargs):
@@ -51,12 +74,12 @@ class IrModuleModule(models.Model):
 
     @api.model
     def search_panel_select_range(self, field_name, **kwargs):
-        if self._pan_curated():
+        if self.env.context.get("pan_apps_store"):
             kwargs["search_domain"] = self._pan_narrow(kwargs.get("search_domain"))
         return super().search_panel_select_range(field_name, **kwargs)
 
     @api.model
     def search_panel_select_multi_range(self, field_name, **kwargs):
-        if self._pan_curated():
+        if self.env.context.get("pan_apps_store"):
             kwargs["search_domain"] = self._pan_narrow(kwargs.get("search_domain"))
         return super().search_panel_select_multi_range(field_name, **kwargs)
