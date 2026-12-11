@@ -1,0 +1,71 @@
+<section class="oe_container" style="padding: 24px 0;">
+  <div style="max-width: 860px; margin: 0 auto; font-size: 16px; line-height: 1.6; color: #333;">
+    <h2 style="text-align: center; font-size: 30px; margin-bottom: 8px;">Pantalytics Apps</h2>
+    <p style="text-align: center; font-size: 18px; color: #666; margin-bottom: 32px;">
+      Install and update Pantalytics apps from Odoo's own Apps menu.
+    </p>
+
+    <p>
+      This module adds a Pantalytics Apps section to Apps. It lists our apps
+      next to the ones you already have. Activate installs an app in one step,
+      and updates arrive the same way. It works on Odoo you host yourself:
+      Docker, a VPS or a server of your own.
+    </p>
+
+    <h3 style="font-size: 20px; margin-top: 28px;">Free apps need no account</h3>
+    <p>
+      Activate on a free app, such as Open Style, installs it right away.
+      You do not sign up or sign in.
+    </p>
+
+    <h3 style="font-size: 20px; margin-top: 28px;">Paid apps connect once</h3>
+    <p>
+      Activate on a paid app, such as Mail Pro, first asks you to connect this
+      Odoo to a Pantalytics account, for the plan. After you approve, the
+      install runs by itself. Later paid apps use the same connection.
+    </p>
+
+    <h3 style="font-size: 20px; margin-top: 28px;">Where the code goes</h3>
+    <p>
+      Each app is downloaded from its public GitHub repository, at the exact
+      commit our catalog names. A download that does not match is refused,
+      and the card says so. The app is unpacked into Odoo's own data folder,
+      <code>&lt;data_dir&gt;/addons/&lt;version&gt;</code>, which Odoo already
+      has on its addons path. In Docker, keep <code>/var/lib/odoo</code> on a
+      volume so your apps survive a restart and an image update.
+    </p>
+
+    <h3 style="font-size: 20px; margin-top: 28px;">Updates</h3>
+    <p>
+      With Automatic updates on, a new version is installed by the daily sync.
+      With it off, the app shows an Update button.
+    </p>
+
+    <h3 style="font-size: 20px; margin-top: 28px;">Good to know</h3>
+    <ul style="padding-left: 20px;">
+      <li style="margin-bottom: 8px;">
+        AI Pro needs Python packages that Odoo does not ship. They are installed
+        with pip, at pinned versions, into a folder of their own. Odoo's own
+        packages are not touched. This needs pip on the server.
+      </li>
+      <li style="margin-bottom: 8px;">
+        On Odoo.sh, add the app's repository to your project as a git submodule
+        instead. The app's card shows how.
+      </li>
+      <li style="margin-bottom: 8px;">
+        Several Odoo servers on one database are not supported yet. The code
+        lands on the server that handled the click.
+      </li>
+      <li style="margin-bottom: 8px;">
+        On each install and update one anonymous ping is sent: a random id for
+        this database, the app, its version and your Odoo version. No names and
+        no data from your database. You can turn it off in Settings.
+      </li>
+    </ul>
+
+    <p style="margin-top: 28px; text-align: center; color: #666;">
+      Source and instructions:
+      <a href="https://github.com/pantalytics/odoo-pantalytics-app-store" style="color: #714B67;">github.com/pantalytics/odoo-pantalytics-app-store</a>
+    </p>
+  </div>
+</section>
