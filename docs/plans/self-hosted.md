@@ -2,7 +2,7 @@
 
 Status: agreed (2026-12-11). The `pan_apps` side for 19.0 is built (19.0.1.6.0), and ported to 18.0 (18.0.1.6.0); platform and the 20.0 port are open.
 
-On 18.0 the code differs where Odoo does: no `Manifest` class (`get_module_path`, `get_manifest` and `_get_manifest_cached`), `MetaModel.module_to_models`, and `ir.cron._process_job(db, cron_cr, job)` commits the job's cursor itself, so the store's work runs right after `super()` instead of in a post-commit hook.
+On 18.0 the code differs where Odoo does: no `Manifest` class (`get_module_path`, `get_manifest` and `_get_manifest_cached`), `MetaModel.module_to_models`, and `ir.cron._process_job(db, cron_cr, job)` commits the job's cursor itself, so the store's work runs right after `super()` instead of in a post-commit hook. `ir_cron._check_modules_state` is a classmethod (wrapped as one), and "Run manually" (`method_direct_trigger`) runs the job's action without `_process_job` and without `cron_id` in the context, so the store's own job sees the flag and leaves the work for the next cron run. The official 18.0 image has the same Python (3.12) and user site-packages as 19.0.
 
 ## Goal
 
@@ -58,8 +58,14 @@ repository. Once hosted, an Odoo stays on that path until the platform,
 while connected, says `hosted: false` and no other addons path has our
 apps. A link that exists but is no longer active (revoked, refused,
 another database) installs nothing and asks to connect again; a connected
-Odoo whose hosting is not known yet (the first read of the store failed)
-waits on Installing while the cron reads the store again. Otherwise
+Odoo the platform has said nothing about yet takes the hosted path, as
+before `hosted` existed (rollout: a platform not updated yet answers a
+self-hosted one 409 `not_hosted`, on the card, until a sync says `hosted:
+false`). A hosted Odoo that installed a free app itself before it was
+connected has a copy in `<data_dir>/addons/<series>`, first on the addons
+path: when another addons path (the provider's repository) has the same
+module, the copy we placed (it has `.pan_source`) is removed and logged,
+and the next registry load takes the provider's code. Otherwise
 `pan_apps` downloads the code itself, only from repositories of
 `pantalytics` or `OCA`. On Odoo.sh it
 shows how to add the repository as a git submodule instead: Odoo.sh
@@ -70,15 +76,34 @@ fails on a module it cannot find.
 **Python packages.** Only AI Pro needs packages Odoo does not ship
 (`pydantic-ai-slim`, `markdown2`). The platform sends, per series, the full
 hashed lock of them; `pan_apps` installs exactly it with `pip install
---target <data_dir>/pan_apps_python/<series> --no-deps --only-binary=:all:
---require-hashes -r <lock>`, a folder of its own that it puts at the front
-of `sys.path`, at load and right after pip runs. The lock overrides Odoo's
-own packages, and must: Debian's older `typing_extensions`, `cryptography`
-and `pyOpenSSL` would shadow what `pydantic-ai-slim` needs. Odoo imports
-those before any addon loads, so `pan_apps` also forgets every module the
-folder provides that was imported from elsewhere (and its submodules), at
-load and after pip: the next import takes ours. It refuses, with pip's last
-error lines on the card, when pip is not there or fails.
+--target <folder> --no-deps --only-binary=:all: --require-hashes -r
+<lock>`, where the folder is one per lock,
+`<data_dir>/pan_apps_python/<series>/<16 hex of the lock's sha256>`. pip
+runs detached from Odoo (`Popen`, a new session, its output in a log and
+its exit code in a marker file in the staging folder), so no time limit of
+a cron worker stops it; the next cron runs read the marker. The lock
+overrides Odoo's own packages, and must: Debian's older
+`typing_extensions`, `cryptography` and `pyOpenSSL` would shadow what
+`pydantic-ai-slim` needs. Odoo imports those before any addon loads, and
+its own modules (`certificate`, `ir_mail_server`, `google_account`) keep
+the objects they imported, so a running process never switches: the
+folder is made active from the interpreter's start, before Odoo imports
+anything, by a `.pth` file in the Odoo user's site-packages
+(`site.getusersitepackages()`, in Docker
+`/var/lib/odoo/.local/lib/python3.12/site-packages`, on the data volume)
+holding one line, `import os, sys; p = '<folder>'; os.path.isdir(p) and p
+not in sys.path and sys.path.insert(0, p)`. The whole process, Odoo
+included, then uses the locked versions. After pip the card says "Restart
+Odoo to finish installing AI Pro: its Python packages load at start." and
+the app stays Installing; every later cron run checks whether the folder
+is active in its own process (on sys.path, every module of it imported
+from it) and then installs the app. A new lock goes to a new folder and
+the `.pth` names it; the old folder is removed once Odoo runs on the new
+one. Where Python does not read the user site-packages (Odoo runs as root,
+in a virtualenv, or with `PYTHONNOUSERSITE`), the card says to set
+`PYTHONPATH=<folder>` for Odoo and restart. It refuses, with pip's last
+error lines on the card, when pip is not there or fails. One lock per
+series: a second app with packages of its own would replace the first's.
 
 **Counting.** An anonymous ping on install and update: a random id for
 this database, the app and the version. No personal data, and an off
@@ -91,11 +116,22 @@ README says so; most self-hosters run one server.
 **In the cron, one at a time.** Activate and Update only queue the work;
 the card says Installing. Right after the store's cron job, in the cron
 process (an install inside the job would wait on the job's own ir_cron
-row), `pan_apps` downloads, runs pip, swaps the folders and installs or
-upgrades, holding a lock file in the staging folder, and only when Odoo has
-no other module operation pending and no scheduled action running. A swap
-a killed process left half done is put back before the next one and when
-`pan_apps` loads.
+row), `pan_apps` downloads, swaps the folders and installs or upgrades,
+holding a lock file in the staging folder, and only when Odoo has no other
+module operation pending and no scheduled action running. "Run manually"
+on the cron does not do this work (it would run in the web request); the
+next real cron run does. A swap a killed process left half done is put
+back before the next one and when `pan_apps` loads.
+
+**Under the cron worker's time limit.** A cron worker is stopped after
+`limit_time_real_cron` (default `limit_time_real`, 120 s). The queue entry
+stays until the work finished or its failure is on the card, with an
+attempt count: after 3 stopped attempts the card says so and names the
+limit. pip does not count: it runs detached. The modules our install or
+upgrade marked are written down (`pan_apps.operation`) before Odoo's
+registry build; when a process is stopped in it, the next cron job (before
+Odoo's own check, which would otherwise hold every job of the database for
+five hours) and the next run of our work put them back as they were.
 
 **Several databases, one folder.** The databases of a server share the
 addons folder. Each keeps the commit it is at per module
@@ -183,8 +219,8 @@ rate-limited per id, stores counts only.
 
 On this Odoo: the code goes to `<addons_data_dir>/<module>` (one folder per
 module), the installed commit in `<module>/.pan_commit`; Python packages to
-`<data_dir>/pan_apps_python/<series>`, put on `sys.path` when `pan_apps`
-loads. Where a module came from is in `<module>/.pan_source` (repository,
+`<data_dir>/pan_apps_python/<series>/<lock key>`, put first on `sys.path`
+at Python's start by `<user site-packages>/pan_apps-<series>.pth`. Where a module came from is in `<module>/.pan_source` (repository,
 series, the app that placed it). Odoo.sh is known by the `ODOO_STAGE`
 environment variable (dev, staging or production, per the Odoo community
 forum; Odoo's documentation does not list it) or by its layout,

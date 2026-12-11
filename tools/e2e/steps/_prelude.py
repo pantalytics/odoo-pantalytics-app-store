@@ -79,28 +79,48 @@ def update(record):
     return record.action_pan_update()
 
 
-def settle(ready, rounds=5):
+def run_crons():
+    """pan_apps' scheduled actions, as a cron worker runs them: due now,
+    then Odoo's own job loop with a cursor of its own (`_process_jobs`).
+    "Run manually" would not do: the work after the store's job waits for
+    a real cron run."""
+    import time
+
+    from odoo.addons.base.models import ir_cron as ir_cron_module
+
+    # IrCron on 19 and later, ir_cron on 18; both take the database's name.
+    BaseCron = getattr(ir_cron_module, "IrCron", None) or ir_cron_module.ir_cron
+
+    data = env["ir.model.data"].sudo()
+    ids = data.search([("module", "=", "pan_apps"), ("model", "=", "ir.cron")]).mapped(
+        "res_id"
+    )
+    env.cr.execute(
+        "UPDATE ir_cron SET nextcall = (now() at time zone 'UTC') - interval '1 second'"
+        " WHERE id IN %s AND active",
+        [tuple(ids)],
+    )
+    env.cr.commit()
+    time.sleep(1)
+    print("  running pan_apps' scheduled actions as a cron worker does")
+    BaseCron._process_jobs(env.cr.dbname)
+
+
+def settle(ready, rounds=5, pause=0):
     """Until ready(): run pan_apps' scheduled actions, as Odoo's cron would.
     An install or update the store hands to a cron job lands this way; one
-    that ran at once is ready already and runs nothing."""
-    data = env["ir.model.data"].sudo()
-    crons = (
-        env["ir.cron"]
-        .sudo()
-        .browse(
-            data.search(
-                [("module", "=", "pan_apps"), ("model", "=", "ir.cron")]
-            ).mapped("res_id")
-        )
-    )
-    for _round in range(rounds):
+    that ran at once is ready already and runs nothing. `pause`: seconds
+    between rounds, for work outside Odoo (pip)."""
+    import time
+
+    for round_ in range(rounds):
         env.invalidate_all()
         if ready():
             return True
-        for cron in crons.exists():
-            print(f"  running the scheduled action {cron.cron_name}")
-            cron.method_direct_trigger()
-            env.cr.commit()
+        if round_ and pause:
+            time.sleep(pause)
+        run_crons()
+        env.cr.commit()
     env.invalidate_all()
     return ready()
 
@@ -149,6 +169,40 @@ def archives_from_git():
 # The download runs in the store's cron, so in whichever step settles it.
 if Path("/e2e-archives").is_dir():
     archives_from_git()
+
+
+def python_folder():
+    """The folder of the apps' Python packages the .pth names, or None."""
+    import site
+
+    pth = Path(site.getusersitepackages()) / f"pan_apps-{SERIES}.pth"
+    if not pth.exists():
+        return None
+    line = pth.read_text()
+    start = line.index("p = ") + 4
+    import ast
+
+    return Path(ast.literal_eval(line[start : line.index(";", start)]))
+
+
+def loaded_from(name, folder):
+    import importlib
+
+    module = importlib.import_module(name)
+    where = Path(module.__file__)
+    print(f"  {name} {getattr(module, '__version__', '')} from {where}")
+    return where.is_relative_to(folder)
+
+
+def server_maps(folder):
+    """Odoo's server process (pid 1 in the container) has files of the
+    folder mapped: it loaded the packages' compiled code from there."""
+    try:
+        maps = Path("/proc/1/maps").read_text()
+    except OSError as error:
+        print("  cannot read the server's maps:", error)
+        return False
+    return str(folder) in maps
 
 
 def done(name):

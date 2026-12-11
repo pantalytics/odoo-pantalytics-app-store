@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -22,10 +23,10 @@ from unittest.mock import patch
 
 import odoo
 from odoo.exceptions import UserError
-from odoo.modules.module import _get_manifest_cached, get_manifest
+from odoo.modules.module import _get_manifest_cached, get_manifest, get_module_path
 from odoo.tests import tagged
 
-from ..models import fresh_code, ir_module_module_self, platform, self_install
+from ..models import fresh_code, ir_cron, ir_module_module_self, platform, self_install
 from .test_pan_apps import KEY, PanAppsCase, _app
 
 SERIES = odoo.release.series
@@ -148,6 +149,35 @@ class FakeGitHub:
         if url in self.archives:
             return FakeResponse(200, self.archives[url])
         return FakeResponse(404)
+
+
+class FakePip:
+    """`subprocess.Popen` for `start_pip`: pip is done at once, with `code`;
+    a success leaves a package in pip's target folder."""
+
+    def __init__(self, code=0, log=""):
+        self.code, self.log = code, log
+        self.runs = []
+
+    @property
+    def commands(self):
+        return [run[1] for run in self.runs]
+
+    def __call__(self, args, **kwargs):
+        job, command = args[4], args[6:]
+        with open(
+            command[command.index("-r") + 1] if "-r" in command else os.devnull
+        ) as handle:
+            requirements = handle.read()
+        self.runs.append((args[:3], command, requirements, kwargs))
+        target = command[command.index("--target") + 1]
+        if self.code == 0:
+            os.makedirs(os.path.join(target, "pan_fake_pkg_test"))
+        with open(os.path.join(job, self_install.PIP_LOG), "w") as handle:
+            handle.write(self.log)
+        with open(os.path.join(job, self_install.PIP_EXIT), "w") as handle:
+            handle.write(str(self.code))
+        return types.SimpleNamespace(pid=os.getpid(), poll=lambda: self.code)
 
 
 @tagged("post_install", "-at_install")
@@ -467,78 +497,6 @@ class TestSelfInstall(PanAppsCase):
         self.assertTrue(self.Module.search([("name", "=", "pan_dep_b_test")]))
         self.assertFalse(self.Module.search([("name", "=", "pan_dep_a_test")]))
 
-    # --- Python packages ---
-
-    def test_pins_go_to_pip_as_given_and_our_folder_is_first(self):
-        # Pins may override a package Odoo already has (AI Pro's newer
-        # cryptography and pyOpenSSL): nothing is refused, pip gets them as
-        # the platform wrote them, and our folder is the first on sys.path.
-        pins = [
-            "pydantic-ai-slim[openai,mcp]==2.31.1",
-            "markdown2==2.5.4",
-            "cryptography==51.0.1",
-            "pyOpenSSL==26.5.1",
-        ]
-        self.platform.apps = [_app(source=source(python=pins))]
-        record = self._catalog()
-        target = self_install.python_dir(self.root, SERIES)
-
-        class Done:
-            returncode = 0
-            stdout = stderr = ""
-
-        with (
-            patch.object(self_install, "pip_available", return_value=True),
-            patch.object(self_install.subprocess, "run", return_value=Done()) as run,
-            patch.object(self_install.sys, "path", [*self_install.sys.path, target]),
-        ):
-            self._activate(record)
-            command = run.call_args.args[0]
-            self.assertEqual(self_install.sys.path[0], target)
-            self.assertEqual(self_install.sys.path.count(target), 1)
-            self_install.put_first_on_path(target)
-            self.assertEqual(self_install.sys.path.count(target), 1)
-        self.assertEqual(command[1:4], ["-m", "pip", "install"])
-        self.assertEqual(command[command.index("--target") + 1], target)
-        self.assertIn("only-if-needed", command)
-        self.assertIn("--only-binary=:all:", command)
-        self.assertNotIn("--no-deps", command)
-        self.assertEqual(command[-len(pins) :], pins)
-        self.assertEqual(record.pan_store_state, "installed")
-        self.assertEqual(self.installs, [["pan_style_pro_test"]])
-
-    def test_pip_failing_is_on_the_card(self):
-        self.platform.apps = [_app(source=source(python=["markdown2==2.5.4"]))]
-        record = self._catalog()
-
-        class Failed:
-            returncode = 1
-            stdout = ""
-            stderr = "Collecting markdown2\nERROR: No matching distribution found for markdown2==2.5.4"
-
-        with (
-            patch.object(self_install, "pip_available", return_value=True),
-            patch.object(self_install.subprocess, "run", return_value=Failed()),
-        ):
-            self._activate(record)
-        self.assertEqual(record.pan_store_state, "failed")
-        self.assertIn("No matching distribution", record.pan_store_error)
-        self.assertEqual(self.installs, [])
-
-    def test_a_package_imported_before_pip_is_named_for_a_restart(self):
-        target = os.path.join(self.root, "stale-check")
-        os.makedirs(os.path.join(target, "requests"))
-        os.makedirs(os.path.join(target, "pan_not_imported_pkg"))
-        os.makedirs(os.path.join(target, "markdown2-2.5.4.dist-info"))
-        self.assertEqual(self_install.stale_imports(target), ["requests"])
-
-    def test_no_pip_is_said_plainly(self):
-        self.platform.apps = [_app(source=source(python=["markdown2==2.5.3"]))]
-        record = self._catalog()
-        with patch.object(self_install, "pip_available", return_value=False):
-            self._activate(record)
-        self.assertIn("pip is not installed", record.pan_store_error)
-
     # --- updates ---
 
     def test_a_newer_commit_shows_update_and_automatic_updates_runs_it(self):
@@ -688,25 +646,33 @@ class TestSelfInstall(PanAppsCase):
         self.Module._pan_sync()
         self.assertEqual(self.params.get_param("pan_apps.hosted"), "0")
 
-    def test_an_unknown_hosting_waits_for_the_store_before_installing(self):
-        record = self._catalog()
-        self.platform.answers[platform.STATE_PATH] = (500, {})
+    def test_a_connected_odoo_not_told_its_hosting_takes_the_hosted_path(self):
+        # a platform that does not say `hosted` yet: the path of 19.0.1.5.0
+        self.platform.answers[platform.STATE_PATH] = (200, {"apps": self.platform.apps})
         self._connect()
         self.assertFalse(self.params.get_param("pan_apps.hosted"))
+        self.assertEqual(self.Module._pan_path(), "hosted")
+        record = self._record()
         record.button_immediate_install()
-        self.Module._cron_sync()
+        self.assertEqual(self.platform.paths()[-1], platform.INSTALL_PATH)
         self.assertEqual(self.github.urls, [])
-        self.assertNotIn(platform.INSTALL_PATH, self.platform.paths())
         self.assertEqual(record.pan_store_state, "installing")
-        self.assertIn("Waiting for Pantalytics", record.pan_store_error)
-        # the store answers again: this Odoo is not hosted, so it installs
+        self.assertFalse(record.pan_store_error)
+        # a self-hosted one: the platform refuses, the card says why, and
+        # the next sync's `hosted: false` puts it on its own path
+        self.platform.answers[platform.INSTALL_PATH] = (409, {"status": "not_hosted"})
+        record.pan_store_state = "available"
+        with self.assertRaisesRegex(UserError, "does not host this Odoo"):
+            record.button_immediate_install()
+        del self.platform.answers[platform.INSTALL_PATH]
         self.platform.answers[platform.STATE_PATH] = (
             200,
             {"apps": self.platform.apps, "hosted": False},
         )
-        self.Module._cron_sync()
+        self.Module._pan_sync()
+        self.assertEqual(self.Module._pan_path(), "self")
+        self._activate(self._record())
         self.assertEqual(self.installs, [["pan_style_pro_test"]])
-        self.assertEqual(record.pan_store_state, "installed")
 
     def test_odoo_sh_is_known_by_its_layout(self):
         first = os.path.join(self.root, "src-odoo")
@@ -737,31 +703,6 @@ class TestSelfInstall(PanAppsCase):
         self.assertEqual(record.pan_store_state, "failed")
         self.assertEqual(self.github.urls, [])
 
-    def test_a_full_lock_is_installed_exactly_with_its_hashes(self):
-        seen = []
-
-        class Done:
-            returncode = 0
-            stdout = stderr = ""
-
-        def run(command, **_kwargs):
-            requirements = command[command.index("-r") + 1]
-            with open(requirements) as handle:
-                seen.append((command, handle.read()))
-            return Done()
-
-        target = os.path.join(self.root, "py")
-        with patch.object(self_install, "pip_available", return_value=True):
-            done = self_install.install_python(LOCK, target, run=run, lock=True)
-        ((command, requirements),) = seen
-        self.assertEqual(done, ["markdown2==2.5.4", "typing-extensions==4.15.0"])
-        for option in ("--no-deps", "--only-binary=:all:", "--require-hashes"):
-            self.assertIn(option, command)
-        self.assertEqual(command[command.index("--target") + 1], target)
-        self.assertNotIn(LOCK[0], command)  # the lines go in the file, not argv
-        self.assertEqual(requirements, "".join(line + "\n" for line in LOCK))
-        self.assertFalse(os.path.exists(command[command.index("-r") + 1]))
-
     def test_a_lock_line_without_a_hash_is_refused(self):
         for line in (
             "markdown2==2.5.4",
@@ -787,17 +728,6 @@ class TestSelfInstall(PanAppsCase):
             self_install.python_for({"python": ["markdown2==2.5.4"]}, SERIES),
             (["markdown2==2.5.4"], False),
         )
-
-    def test_the_catalogs_lock_reaches_pip(self):
-        self.platform.apps = [
-            _app(source=source(python={SERIES: LOCK}, python_lock=True))
-        ]
-        record = self._catalog()
-        with patch.object(self_install, "install_python", return_value=[]) as pip:
-            self._activate(record)
-        self.assertEqual(pip.call_args.args[0], LOCK)
-        self.assertTrue(pip.call_args.kwargs["lock"])
-        self.assertEqual(record.pan_store_state, "installed")
 
     # --- one at a time, and Odoo's own checks ---
 
@@ -997,52 +927,6 @@ class TestSelfInstall(PanAppsCase):
             new(Fake, "db")
         before.assert_called_once_with(self.addons)
 
-    # --- the apps' Python packages win over Odoo's ---
-
-    def test_packages_odoo_imported_from_elsewhere_are_forgotten(self):
-        target = os.path.join(self.root, "python")
-        os.makedirs(os.path.join(target, "cryptography"))
-        os.makedirs(os.path.join(target, "cryptography-51.0.1.dist-info"))
-        os.makedirs(os.path.join(target, "mine"))
-        for name in (
-            "typing_extensions.py",
-            "_cffi_backend.cpython-312-x86_64-linux-gnu.so",
-        ):
-            open(os.path.join(target, name), "w").close()  # noqa: SIM115
-        debian = "/usr/lib/python3/dist-packages"
-
-        def loaded(where):
-            return types.SimpleNamespace(__file__=where)
-
-        modules = {
-            "typing_extensions": loaded(f"{debian}/typing_extensions.py"),
-            "cryptography": loaded(f"{debian}/cryptography/__init__.py"),
-            "cryptography.hazmat": loaded(f"{debian}/cryptography/hazmat/__init__.py"),
-            "_cffi_backend": loaded(f"{debian}/_cffi_backend.so"),
-            "mine": loaded(os.path.join(target, "mine", "__init__.py")),
-            "requests": loaded(f"{debian}/requests/__init__.py"),
-        }
-        self.assertEqual(
-            self_install.provided(target),
-            ["_cffi_backend", "cryptography", "mine", "typing_extensions"],
-        )
-        names = self_install.use_our_packages(target, modules)
-        self.assertEqual(names, ["_cffi_backend", "cryptography", "typing_extensions"])
-        self.assertEqual(sorted(modules), ["mine", "requests"])
-        # an empty folder forgets nothing
-        empty = os.path.join(self.root, "empty")
-        os.makedirs(empty)
-        self.assertEqual(self_install.use_our_packages(empty, {"requests": 1}), [])
-
-    def test_the_packages_win_when_pan_apps_loads(self):
-        with (
-            patch.object(self_install, "use_our_packages") as use,
-            patch.object(self_install.sys, "path", list(self_install.sys.path)),
-        ):
-            path = self_install.add_python_path(self.root, SERIES)
-            self.assertEqual(self_install.sys.path[0], path)
-        use.assert_called_once_with(path)
-
     def test_an_install_records_this_databases_commit(self):
         def installed(records):
             records.write({"state": "installed"})
@@ -1062,10 +946,16 @@ class TestSelfInstall(PanAppsCase):
     def test_a_cron_job_leaves_the_work_for_after_it(self):
         dbname = self.env.cr.dbname
         self.addCleanup(ir_module_module_self.AFTER_JOB.pop, dbname, None)
+        record = self._catalog()
+        Model = self.registry["ir.module.module"]
         with (
             patch.object(odoo.modules.module, "current_test", None),
-            patch.object(self.registry["ir.module.module"], "_pan_self_work") as work,
+            patch.object(Model, "_pan_self_work") as work,
         ):
+            # nothing to do: nothing asked for after the job
+            self.Module.with_context(cron_id=1)._pan_self_work_soon(auto_update=True)
+            self.assertNotIn(dbname, ir_module_module_self.AFTER_JOB)
+            record._pan_queue("install")
             self.Module.with_context(cron_id=1)._pan_self_work_soon(auto_update=True)
             self.Module.with_context(cron_id=1)._pan_self_work_soon()
         work.assert_not_called()
@@ -1094,3 +984,547 @@ class TestSelfInstall(PanAppsCase):
         # comes after it.
         self.assertEqual(order, ["commit", ("work", (dbname, True)), "commit"])
         self.assertNotIn(dbname, ir_module_module_self.AFTER_JOB)
+
+    def test_run_manually_leaves_the_work_for_the_next_cron_run(self):
+        dbname = self.env.cr.dbname
+        self.addCleanup(ir_module_module_self.AFTER_JOB.pop, dbname, None)
+        from odoo.addons.base.models.ir_cron import ir_cron as BaseCron
+
+        record = self._catalog()
+        record._pan_queue("install")
+        Model = self.registry["ir.module.module"]
+        seen = []
+
+        # Odoo 18 runs the job's action itself, without `cron_id` in the
+        # context and without `_process_job`.
+        def direct(records):
+            seen.append(ir_cron.run_by_hand())
+            self.Module._pan_self_work_soon(auto_update=True)
+            return True
+
+        cron = self.env.ref("pan_apps.cron_sync")
+        with (
+            patch.object(odoo.modules.module, "current_test", None),
+            patch.object(Model, "_pan_self_work") as work,
+            patch.object(BaseCron, "method_direct_trigger", direct),
+        ):
+            cron.method_direct_trigger()
+            work.assert_not_called()
+            self.assertEqual(seen, [True])
+            self.assertNotIn(dbname, ir_module_module_self.AFTER_JOB)
+            self.assertFalse(ir_cron.run_by_hand())
+            # outside "Run manually" and outside a cron job: at once
+            self.Module._pan_self_work_soon(auto_update=True)
+            work.assert_called_once()
+
+        # a job that asked for work while run by hand leaves it
+        order = []
+        cursor = types.SimpleNamespace(dbname=dbname)
+
+        def job_asking_for_work(cls, db, cron_cr, job):
+            ir_module_module_self.AFTER_JOB[dbname] = False
+
+        with (
+            patch.object(BaseCron, "_process_job", classmethod(job_asking_for_work)),
+            patch.object(
+                ir_module_module_self,
+                "run_after_job",
+                lambda *args: order.append(args),
+            ),
+        ):
+            ir_module_module_self.BY_HAND.on = True
+            try:
+                self.env["ir.cron"]._process_job(None, cursor, {})
+            finally:
+                ir_module_module_self.BY_HAND.on = False
+            self.assertEqual(order, [])
+            self.assertNotIn(dbname, ir_module_module_self.AFTER_JOB)
+            # a cron worker's run of the same job does it after the job
+            self.env["ir.cron"]._process_job(None, cursor, {})
+        self.assertEqual(order, [(dbname, False)])
+
+    def test_odoos_module_check_puts_an_interrupted_operation_back_first(self):
+        from odoo.addons.base.models.ir_cron import ir_cron as BaseCron
+
+        # a classmethod on Odoo 18
+        check = BaseCron.__dict__["_check_modules_state"].__func__
+        self.assertTrue(getattr(check, ir_cron.MARK))
+        self.assertFalse(ir_cron.install_reset_first())
+        order = []
+        wrapped = ir_cron.reset_first(
+            lambda cls, cr, jobs: order.append(("odoo", jobs))
+        )
+        with patch.object(
+            ir_cron, "reset_interrupted_locked", lambda cr: order.append("ours")
+        ):
+            wrapped(BaseCron, self.env.cr, [1])
+        self.assertEqual(order, ["ours", ("odoo", [1])])
+        # a failure of ours never stops Odoo's check
+        order.clear()
+        with (
+            patch.object(ir_cron, "reset_interrupted_locked", side_effect=OSError),
+            patch.object(self.env.cr, "rollback", lambda: order.append("rollback")),
+        ):
+            wrapped(BaseCron, self.env.cr, [])
+        self.assertEqual(order, ["rollback", ("odoo", [])])
+
+    # --- under the cron worker's time limit ---
+
+    def test_the_queue_entry_stays_until_the_work_is_done(self):
+        record = self._catalog()
+        record.button_immediate_install()
+        seen = []
+        case = self
+
+        def odoo_install(records):
+            seen.append(
+                (
+                    case.params.get_param("pan_apps.queued.pan_style_pro_test"),
+                    case.params.get_param("pan_apps.attempts.pan_style_pro_test"),
+                )
+            )
+            return True
+
+        with patch.object(
+            self.registry["ir.module.module"], "_pan_odoo_install", odoo_install
+        ):
+            self.Module._cron_sync()
+        # during the work: still queued, the attempt counted
+        self.assertEqual(seen, [("install", "1")])
+        self.assertEqual(self.Module._pan_queued(), {})
+        self.assertFalse(self.params.get_param("pan_apps.attempts.pan_style_pro_test"))
+
+    def test_after_three_stopped_attempts_the_card_says_why(self):
+        record = self._catalog()
+        record.button_immediate_install()
+        # three earlier runs were stopped in the work, before they finished
+        self.params.set_param("pan_apps.attempts.pan_style_pro_test", "3")
+        self.Module._cron_sync()
+        self.assertEqual(self.installs, [])
+        self.assertEqual(record.pan_store_state, "failed")
+        self.assertIn("stopped 3 times", record.pan_store_error)
+        self.assertIn("limit_time_real_cron", record.pan_store_error)
+        self.assertEqual(self.Module._pan_queued(), {})
+        # Activate again starts over
+        record.button_immediate_install()
+        self.assertFalse(self.params.get_param("pan_apps.attempts.pan_style_pro_test"))
+        self.Module._cron_sync()
+        self.assertEqual(self.installs, [["pan_style_pro_test"]])
+
+    def test_a_stopped_attempt_is_tried_again(self):
+        record = self._catalog()
+        record.button_immediate_install()
+        self.params.set_param("pan_apps.attempts.pan_style_pro_test", "1")
+        self.Module._cron_sync()
+        self.assertEqual(self.installs, [["pan_style_pro_test"]])
+        self.assertEqual(record.pan_store_state, "installed")
+
+    def test_modules_an_interrupted_operation_marked_are_put_back(self):
+        self._place_installed(sha=APP_SHA)
+        names = ["pan_dep_a_test", "pan_dep_b_test", "pan_style_pro_test"]
+        modules = self.Module.search([("name", "in", names)])
+        modules.filtered(lambda m: m.name == "pan_style_pro_test").state = "to upgrade"
+        modules.filtered(lambda m: m.name == "pan_dep_a_test").state = "to install"
+        self.env.flush_all()
+        ir_module_module_self.set_operation(
+            self.env.cr,
+            {
+                "pan_style_pro_test": "installed",
+                "pan_dep_a_test": "uninstalled",
+                "pan_dep_b_test": "installed",
+            },
+        )
+        self.assertTrue(self.Module._pan_has_self_work())
+        self.Module._pan_self_work()
+        states = dict((m.name, m.state) for m in modules)
+        self.assertEqual(
+            states,
+            {
+                "pan_dep_a_test": "uninstalled",
+                "pan_dep_b_test": "installed",
+                "pan_style_pro_test": "installed",
+            },
+        )
+        self.assertEqual(ir_module_module_self.get_operation(self.env.cr), {})
+        # nothing written down: nothing put back
+        self.assertEqual(ir_module_module_self.reset_interrupted(self.env.cr), [])
+
+    def test_the_module_operation_writes_down_what_it_marks(self):
+        record = self._catalog()
+        self._place_installed(sha=APP_SHA)
+        record = self._record()
+        dep = self.Module.search([("name", "=", "pan_dep_a_test")])
+        dep.state = "uninstalled"
+        seen = []
+        cr = self.env.cr
+
+        def registry_new(db_name, update_module=False):
+            seen.append(ir_module_module_self.get_operation(cr))
+            raise Exception("stopped")
+
+        def mark(records):
+            records.write({"state": "to upgrade"})
+            dep.write({"state": "to install"})
+
+        Registry = odoo.modules.registry.Registry
+        with (
+            patch.object(cr, "commit", lambda: None),
+            patch.object(Registry, "new", registry_new),
+            self.assertRaisesRegex(Exception, "stopped"),
+        ):
+            record._pan_module_operation(mark)
+        self.assertEqual(
+            seen,
+            [{"pan_style_pro_test": "installed", "pan_dep_a_test": "uninstalled"}],
+        )
+        # the operation ended (Odoo puts the states back): nothing written down
+        self.assertEqual(ir_module_module_self.get_operation(cr), {})
+
+    # --- a hosted Odoo and its own copies ---
+
+    def test_a_hosted_odoo_drops_its_own_copy_the_provider_also_has(self):
+        self._place_installed(sha=APP_SHA)
+        mine = os.path.join(self.addons, "not_placed_by_us_test")
+        os.makedirs(mine)
+        with open(os.path.join(mine, ".pan_commit"), "w") as handle:
+            handle.write(APP_SHA)  # no .pan_source: not ours to remove
+        provider = os.path.join(self.root, "provider")
+        for name in ("pan_style_pro_test", "not_placed_by_us_test"):
+            os.makedirs(os.path.join(provider, name))
+            with open(os.path.join(provider, name, "__manifest__.py"), "w") as handle:
+                handle.write(manifest(name))
+        self.params.set_param("pan_apps.db_commit.pan_style_pro_test", APP_SHA)
+        with patch.object(odoo.addons, "__path__", [*odoo.addons.__path__, provider]):
+            self._connect()  # hosted: the platform says so
+            self.assertEqual(self.Module._pan_path(), "hosted")
+            # the next registry load takes the provider's code
+            self.assertEqual(
+                get_module_path("pan_style_pro_test", display_warning=False),
+                os.path.join(provider, "pan_style_pro_test"),
+            )
+        self.assertFalse(self._here("pan_style_pro_test"))
+        self.assertTrue(self._here("pan_dep_a_test"))  # the provider lacks it
+        self.assertTrue(os.path.isdir(mine))
+        self.assertFalse(self.params.get_param("pan_apps.db_commit.pan_style_pro_test"))
+        stage = self_install.staging_dir(self.root, SERIES)
+        self.assertEqual(os.listdir(stage), [self_install.LOCK_FILE])
+
+    def test_a_not_hosted_odoo_keeps_its_copies(self):
+        self._place_installed(sha=APP_SHA)
+        self.assertEqual(
+            self.Module._pan_drop_shadowed_copies(), [], "nothing elsewhere"
+        )
+        self.platform.hosted = False
+        provider = os.path.join(self.root, "provider")
+        os.makedirs(os.path.join(provider, "pan_dep_b_test"))
+        with open(
+            os.path.join(provider, "pan_dep_b_test", "__manifest__.py"), "w"
+        ) as f:
+            f.write(manifest("Dep B"))
+        self._connect()
+        self.assertTrue(self._here("pan_dep_b_test"))
+
+    # --- Python packages: pip apart, active from Python's start ---
+
+    def _python_app(self, lines=None, lock=True):
+        lines = LOCK if lines is None else lines
+        python = {SERIES: lines} if lock else lines
+        self.platform.apps = [_app(source=source(python=python, python_lock=lock))]
+        record = self._catalog()
+        parsed = self_install.parse_python(lines, lock)
+        key = self_install.lock_key(parsed, lock)
+        return record, self_install.packages_dir(self.root, SERIES, key)
+
+    def _site(self):
+        site_dir = os.path.join(self.root, "home", ".local", "site-packages")
+        patcher = patch.object(self_install, "user_site", return_value=(site_dir, None))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch.object(self_install, "pip_available", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return site_dir
+
+    def test_python_packages_install_in_steps_and_wait_for_a_restart(self):
+        site_dir = self._site()
+        record, folder = self._python_app()
+        pip = FakePip()
+        path_before = list(sys.path)
+        with patch.object(self_install.subprocess, "Popen", pip):
+            record.button_immediate_install()
+            # 1. pip starts, apart from Odoo; the app waits
+            self.Module._cron_sync()
+            self.assertEqual(len(pip.commands), 1)
+            self.assertEqual(record.pan_store_state, "installing")
+            self.assertIn("with pip", record.pan_store_error)
+            self.assertEqual(self.github.urls, [])
+            # 2. pip is done: its packages go to their folder, the .pth names it
+            self.Module._cron_sync()
+            self.assertTrue(self_install.packages_installed(folder))
+            self.assertTrue(os.path.isdir(os.path.join(folder, "pan_fake_pkg_test")))
+            pth = self_install.pth_path(site_dir, SERIES)
+            with open(pth) as handle:
+                self.assertEqual(handle.read(), self_install.pth_line(folder))
+            self.assertEqual(record.pan_store_state, "installing")
+            self.assertEqual(
+                record.pan_store_error,
+                "Restart Odoo to finish installing Style Pro: its Python packages load at start.",
+            )
+            # 3. this process did not start with them: it keeps waiting
+            self.Module._cron_sync()
+            self.assertEqual(self.installs, [])
+            self.assertIn("Restart Odoo", record.pan_store_error)
+            self.assertEqual(
+                self.Module._pan_queued(), {"pan_style_pro_test": "install"}
+            )
+            self.assertFalse(
+                self.params.get_param("pan_apps.attempts.pan_style_pro_test")
+            )
+            # the store's read keeps the reason on the card
+            self.params.set_param("pan_apps.catalog_read", False)
+            self.Module._cron_sync()
+            self.assertIn("Restart Odoo", record.pan_store_error)
+        # nothing of this process's own Python changed
+        self.assertEqual(sys.path, path_before)
+        self.assertEqual(len(pip.commands), 1)
+        # 4. after the restart the folder is first on sys.path: it installs
+        with patch.object(self_install.sys, "path", [folder, *path_before]):
+            self.Module._cron_sync()
+        self.assertEqual(self.installs, [["pan_style_pro_test"]])
+        self.assertEqual(record.pan_store_state, "installed")
+        self.assertFalse(record.pan_store_error)
+        self.assertEqual(self.Module._pan_queued(), {})
+
+    def test_the_lock_goes_to_pip_exactly_with_its_hashes(self):
+        self._site()
+        record, folder = self._python_app()
+        pip = FakePip()
+        with patch.object(self_install.subprocess, "Popen", pip):
+            self._activate(record)
+        ((runner, command, requirements, kwargs),) = pip.runs
+        self.assertEqual(runner[:3], [sys.executable, "-I", "-c"])
+        self.assertTrue(kwargs["start_new_session"])
+        self.assertEqual(command[:5], [sys.executable, "-I", "-m", "pip", "install"])
+        for option in ("--no-deps", "--only-binary=:all:", "--require-hashes"):
+            self.assertIn(option, command)
+        self.assertEqual(
+            os.path.dirname(command[command.index("--target") + 1]),
+            os.path.dirname(command[command.index("-r") + 1]),
+        )
+        self.assertNotIn(LOCK[0], command)  # the lines go in the file, not argv
+        self.assertEqual(requirements, "".join(line + "\n" for line in LOCK))
+
+    def test_pins_without_a_lock_go_to_pip_as_given(self):
+        self._site()
+        pins = ["pydantic-ai-slim[openai,mcp]==2.31.1", "markdown2==2.5.4"]
+        record, _folder = self._python_app(pins, lock=False)
+        pip = FakePip()
+        with patch.object(self_install.subprocess, "Popen", pip):
+            self._activate(record)
+        ((_runner, command, _requirements, _kwargs),) = pip.runs
+        self.assertNotIn("--no-deps", command)
+        self.assertIn("only-if-needed", command)
+        self.assertEqual(command[-len(pins) :], pins)
+
+    def test_pip_failing_is_on_the_card(self):
+        self._site()
+        record, folder = self._python_app()
+        pip = FakePip(
+            code=1,
+            log="Collecting markdown2\nERROR: No matching distribution found for markdown2==2.5.4",
+        )
+        with patch.object(self_install.subprocess, "Popen", pip):
+            self._activate(record)
+            self.Module._cron_sync()
+        self.assertEqual(record.pan_store_state, "failed")
+        self.assertIn("No matching distribution", record.pan_store_error)
+        self.assertEqual(self.installs, [])
+        self.assertFalse(os.path.exists(folder))
+        self.assertEqual(self.Module._pan_queued(), {})
+
+    def test_no_pip_is_said_plainly(self):
+        record, _folder = self._python_app(["markdown2==2.5.3"], lock=False)
+        with patch.object(self_install, "pip_available", return_value=False):
+            self._activate(record)
+        self.assertEqual(record.pan_store_state, "failed")
+        self.assertIn("pip is not installed", record.pan_store_error)
+
+    def test_without_user_site_packages_the_card_names_pythonpath(self):
+        self._site()
+        record, folder = self._python_app()
+        with (
+            patch.object(self_install.subprocess, "Popen", FakePip()),
+            patch.object(
+                self_install, "user_site", return_value=(None, "Odoo runs as root")
+            ),
+        ):
+            self._activate(record)
+            self.Module._cron_sync()
+        self.assertEqual(record.pan_store_state, "failed")
+        self.assertIn("Odoo runs as root", record.pan_store_error)
+        self.assertIn(f"PYTHONPATH={folder}", record.pan_store_error)
+        # pip ran: with PYTHONPATH set and Odoo restarted, Activate installs
+        self.assertTrue(self_install.packages_installed(folder))
+        with patch.object(self_install.sys, "path", [folder, *sys.path]):
+            self._activate(record)
+        self.assertEqual(self.installs, [["pan_style_pro_test"]])
+
+    def test_a_new_lock_gets_a_folder_of_its_own(self):
+        site_dir = self._site()
+        _record, folder = self._python_app()
+        _record, other = self._python_app(LOCK[:1])
+        self.assertNotEqual(folder, other)
+        self.assertEqual(os.path.dirname(folder), os.path.dirname(other))
+        for path in (folder, other, other + self_install.NEW_SUFFIX):
+            os.makedirs(path)
+        open(os.path.join(folder, self_install.LOCK_MARK), "w").close()  # noqa: SIM115
+        self_install.write_pth(site_dir, SERIES, folder)
+        # once Odoo runs on the new set, the others go
+        with patch.object(self_install.sys, "path", [folder, *sys.path]):
+            self.assertTrue(self._record()._pan_python_ready("install") is None)
+        self.assertEqual(
+            os.listdir(os.path.dirname(folder)), [os.path.basename(folder)]
+        )
+
+    def test_packages_are_active_only_from_the_start(self):
+        folder = os.path.join(self.root, "python", "set")
+        os.makedirs(os.path.join(folder, "cryptography"))
+        os.makedirs(os.path.join(folder, "cryptography-51.0.1.dist-info"))
+        for name in (
+            "typing_extensions.py",
+            "_cffi_backend.cpython-312-x86_64-linux-gnu.so",
+        ):
+            open(os.path.join(folder, name), "w").close()  # noqa: SIM115
+        self.assertEqual(
+            self_install.provided(folder),
+            ["_cffi_backend", "cryptography", "typing_extensions"],
+        )
+        debian = "/usr/lib/python3/dist-packages"
+
+        def loaded(where):
+            return types.SimpleNamespace(__file__=where)
+
+        ours = {"cryptography": loaded(os.path.join(folder, "cryptography", "x.py"))}
+        theirs = {"cryptography": loaded(f"{debian}/cryptography/__init__.py")}
+        path = [folder, debian]
+        # pip has not finished: not active
+        self.assertFalse(self_install.packages_active(folder, path, ours))
+        open(os.path.join(folder, self_install.LOCK_MARK), "w").close()  # noqa: SIM115
+        self.assertTrue(self_install.packages_active(folder, path, ours))
+        # Odoo imported cryptography from elsewhere first: not active
+        self.assertFalse(self_install.packages_active(folder, path, theirs))
+        # not on sys.path: not active
+        self.assertFalse(self_install.packages_active(folder, [debian], ours))
+
+    def test_the_pth_line_puts_the_folder_first_when_python_starts(self):
+        site_dir = os.path.join(self.root, "site")
+        folder = os.path.join(self.root, "pan_apps_python", SERIES, "0" * 16)
+        pth = self_install.write_pth(site_dir, SERIES, folder)
+        self.assertEqual(os.path.basename(pth), f"pan_apps-{SERIES}.pth")
+        script = (
+            "import site, sys; site.addsitedir(sys.argv[1]); "
+            "print(sys.argv[2] in sys.path, sys.path[0] == sys.argv[2])"
+        )
+
+        def run():
+            result = subprocess.run(
+                [sys.executable, "-I", "-c", script, site_dir, folder],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            return result.stdout.strip()
+
+        # a missing folder does nothing
+        self.assertEqual(run(), "False False")
+        os.makedirs(folder)
+        self.assertEqual(run(), "True True")
+
+    def test_python_reads_the_user_site_packages_or_says_why_not(self):
+        import site
+
+        with (
+            patch.dict(os.environ, {"PYTHONNOUSERSITE": "1"}),
+        ):
+            self.assertEqual(
+                self_install.user_site(), (None, "PYTHONNOUSERSITE is set for Odoo")
+            )
+        os.environ.pop("PYTHONNOUSERSITE", None)
+        with patch.object(site, "ENABLE_USER_SITE", False):
+            self.assertIsNone(self_install.user_site()[0])
+        with (
+            patch.object(site, "ENABLE_USER_SITE", True),
+            patch.object(self_install.os, "geteuid", return_value=0),
+        ):
+            self.assertEqual(self_install.user_site(), (None, "Odoo runs as root"))
+        with (
+            patch.object(site, "ENABLE_USER_SITE", True),
+            patch.object(self_install.os, "geteuid", return_value=1000),
+            patch.object(site, "getusersitepackages", return_value="/home/o/site"),
+        ):
+            self.assertEqual(self_install.user_site(), ("/home/o/site", None))
+
+    def test_the_pip_runner_writes_its_exit_code_and_output(self):
+        job = os.path.join(self.root, "job")
+        os.makedirs(job)
+        self.assertEqual(
+            self_install.pip_status(job), ("failed", "pip stopped without a result")
+        )
+        self.assertEqual(
+            self_install.pip_status(os.path.join(self.root, "none")), ("none", "")
+        )
+        for code, text, expect in (
+            (3, "first\\nboom", ("failed", "first boom")),
+            (0, "fine", ("done", "")),
+        ):
+            for name in (self_install.PIP_EXIT, self_install.PIP_LOG):
+                if os.path.exists(os.path.join(job, name)):
+                    os.remove(os.path.join(job, name))
+            command = [
+                sys.executable,
+                "-c",
+                f"print('{text}'); raise SystemExit({code})",
+            ]
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    self_install.PIP_RUNNER,
+                    job,
+                    "60",
+                    *command,
+                ],
+                check=True,
+            )
+            self.assertEqual(self_install.pip_status(job), expect)
+
+    def test_a_running_pip_is_waited_for(self):
+        job = os.path.join(self.root, "job")
+        os.makedirs(job)
+        with open(os.path.join(job, self_install.PIP_PID), "w") as handle:
+            handle.write(str(os.getpid()))
+        self.assertEqual(self_install.pip_status(job), ("running", ""))
+        self._site()
+        record, folder = self._python_app()
+        stage = self_install.staging_dir(self.root, SERIES)
+        key = os.path.basename(folder)
+        running = self_install.pip_job(stage, key)
+        os.makedirs(running)
+        with open(os.path.join(running, self_install.PIP_PID), "w") as handle:
+            handle.write(str(os.getpid()))
+        pip = FakePip()
+        with patch.object(self_install.subprocess, "Popen", pip):
+            self._activate(record)
+        self.assertEqual(pip.runs, [])  # not started twice
+        self.assertIn("with pip", record.pan_store_error)
+        self.assertEqual(record.pan_store_state, "installing")
+
+    def test_pan_apps_loading_leaves_sys_path_alone(self):
+        from odoo.addons import pan_apps
+
+        before = list(sys.path)
+        modules = set(sys.modules)
+        pan_apps._at_load()
+        self.assertEqual(sys.path, before)
+        self.assertLessEqual(set(sys.modules) - modules, set())

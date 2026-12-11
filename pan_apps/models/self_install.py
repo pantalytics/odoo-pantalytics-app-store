@@ -32,25 +32,23 @@ it came from is gone or broken, before any swap and when `pan_apps` loads.
 `locked` takes a lock file in the staging folder (`fcntl.flock`, not
 waiting). Whoever does not get it leaves the work for the next cron run.
 
-**Python packages.** Pinned (`name==version`), installed by pip into a
-folder of our own (`<data_dir>/pan_apps_python/<series>`) that goes to the
-front of `sys.path`. The platform's pins are tested against Odoo's image and
-win over a package Odoo already has (AI Pro pins a newer `cryptography` and
-`pyOpenSSL` next to `pydantic-ai-slim`): Debian's older copies would
-otherwise shadow what the app needs. Wheels only (`--only-binary=:all:`):
-no source package runs a setup.py here. When the catalog says the list is
-a full lock with hashes (`python_lock`), pip installs exactly it
-(`--no-deps --require-hashes`). Odoo
-imports some of these (Debian's `typing_extensions`, `cryptography`...)
-before any addon loads, so right after pip and whenever `pan_apps` loads,
-every module the folder provides that was imported from elsewhere is
-forgotten (`use_our_packages`): the next import takes ours.
+**Python packages.** Pinned (`name==version`, or a full lock with hashes,
+`python_lock`), installed by pip, wheels only, into a folder per set of
+packages (`<data_dir>/pan_apps_python/<series>/<key>`). pip runs in a
+process of its own, detached from Odoo's (`start_pip`): Odoo's time limits
+on a cron worker do not stop it, and later cron runs read its result
+(`pip_status`). The set overrides Odoo's own packages (AI Pro pins a newer
+`cryptography` and `pyOpenSSL`), so it must be active before Odoo imports
+anything: a `.pth` file in the Odoo user's site-packages (`write_pth`)
+puts the folder first on sys.path when Python starts. A running process
+never switches packages; Odoo is restarted, and the app installs once the
+packages are active in the process that installs it (`packages_active`).
 """
 
 import ast
 import contextlib
 import fcntl
-import importlib
+import hashlib
 import importlib.util
 import json
 import logging
@@ -79,6 +77,7 @@ LOCK_FILE = ".lock"
 ALLOWED_OWNERS = ("pantalytics", "OCA")
 NEW_SUFFIX = ".pan_new"
 OLD_SUFFIX = ".pan_old"
+DROP_SUFFIX = ".pan_drop"
 
 REPO_RE = re.compile(
     r"^https://github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$"
@@ -107,25 +106,6 @@ def staging_dir(data_dir, series):
 
 def python_dir(data_dir, series):
     return os.path.join(data_dir, "pan_apps_python", series)
-
-
-def put_first_on_path(path):
-    """`path` at the front of sys.path, once: the pinned packages in it win
-    over older copies Odoo's environment has."""
-    if sys.path[:1] != [path]:
-        while path in sys.path:
-            sys.path.remove(path)
-        sys.path.insert(0, path)
-    return path
-
-
-def add_python_path(data_dir, series):
-    """Our packages folder at the front of sys.path, and the packages in it
-    that Odoo already imported from elsewhere forgotten, so the next import
-    takes ours (see `use_our_packages`)."""
-    path = put_first_on_path(python_dir(data_dir, series))
-    use_our_packages(path)
-    return path
 
 
 def installed_commit(addons_dir, module):
@@ -500,7 +480,7 @@ def recover(addons_dir, staging, downloads=True):
                     _logger.warning("[Apps] could not put %s back: %s", name, error)
                 continue
             shutil.rmtree(path, ignore_errors=True)
-        elif entry.endswith(NEW_SUFFIX) or (
+        elif entry.endswith((NEW_SUFFIX, DROP_SUFFIX)) or (
             downloads and entry.startswith("download-")
         ):
             shutil.rmtree(path, ignore_errors=True)
@@ -586,15 +566,77 @@ class Swap:
         self.placed = []
 
 
+def drop_copies(addons_dir, staging, names):
+    """Take these module folders out of the addons folder: each is moved to
+    the staging folder in one rename (`.pan_drop`, which `recover` removes
+    when a process stops in between), then deleted. Call with the lock
+    held. Returns the names taken out."""
+    os.makedirs(staging, exist_ok=True)
+    dropped = []
+    for name in names:
+        target = os.path.join(addons_dir, name)
+        if not MODULE_RE.match(name) or not os.path.isdir(target):
+            continue
+        gone = os.path.join(staging, name + DROP_SUFFIX)
+        shutil.rmtree(gone, ignore_errors=True)
+        try:
+            os.replace(target, gone)
+        except OSError as error:
+            _logger.warning("[Apps] could not take %s out: %s", name, error)
+            continue
+        shutil.rmtree(gone, ignore_errors=True)
+        dropped.append(name)
+    return dropped
+
+
 def workdir(staging):
     os.makedirs(staging, exist_ok=True)
     return tempfile.mkdtemp(prefix="download-", dir=staging)
 
 
 # ---- Python packages ---------------------------------------------------
-
+#
+# Never swapped into a running process: Odoo imported `cryptography`,
+# `requests`... long before any addon loads, and its own modules keep those
+# objects. A package folder is made active from the interpreter's start,
+# before Odoo imports anything, by a `.pth` file in the Odoo user's
+# site-packages; until Odoo restarts, the app waits.
 
 EXTENSION_SUFFIXES = (".py", ".pyc", ".so", ".pyd")
+LOCK_MARK = ".pan_lock"
+PTH_NAME = "pan_apps-{series}.pth"
+PIP_JOB_PREFIX = "pip-"
+PIP_LOG = "pip.log"
+PIP_EXIT = "exit"
+PIP_PID = "pid"
+PIP_TARGET = "target"
+PIP_REQUIREMENTS = "requirements.txt"
+KEY_RE = re.compile(r"^[0-9a-f]{16}$")
+# Popen objects of the pip runs this process started, polled so a finished
+# one is reaped.
+RUNNING = {}
+
+# Runs detached from Odoo (`start_pip`): pip with a time limit, its output
+# in the job's log and its exit code in a marker file, written last.
+PIP_RUNNER = """
+import os, subprocess, sys
+job, timeout, command = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
+with open(os.path.join(job, "pip.log"), "wb") as log:
+    try:
+        code = subprocess.run(
+            command, stdout=log, stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL, timeout=timeout,
+        ).returncode
+    except subprocess.TimeoutExpired:
+        log.write(b"pip took too long and was stopped.\\n")
+        code = 124
+    except OSError as error:
+        log.write(f"pip did not run: {error}\\n".encode())
+        code = 127
+with open(os.path.join(job, "exit.tmp"), "w") as handle:
+    handle.write(str(code))
+os.replace(os.path.join(job, "exit.tmp"), os.path.join(job, "exit"))
+"""
 
 
 def provided(target):
@@ -619,62 +661,124 @@ def provided(target):
     return sorted(names)
 
 
-def stale_imports(target, modules=None):
-    """Top-level modules now in `target` that this process already imported
-    from elsewhere."""
+def parse_python(lines, lock):
+    """[(name, version, line)] of the catalog's lines."""
+    return parse_lock(lines) if lock else parse_pins(lines)
+
+
+def lock_key(parsed, lock):
+    """A short name for exactly this set of packages: each set gets a folder
+    of its own, so a new set never changes files a running Odoo uses."""
+    text = ("lock\n" if lock else "pins\n") + "\n".join(
+        sorted(line for _n, _v, line in parsed)
+    )
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def packages_dir(data_dir, series, key):
+    """`<data_dir>/pan_apps_python/<series>/<key>`: one set of packages."""
+    return os.path.join(python_dir(data_dir, series), key)
+
+
+def packages_installed(folder):
+    """pip finished installing into this folder."""
+    return os.path.isfile(os.path.join(folder, LOCK_MARK))
+
+
+def packages_active(folder, path=None, modules=None):
+    """This process uses the folder: it is on sys.path, and every module of
+    it this process imported came from it (it was there before Odoo started
+    importing)."""
+    path = sys.path if path is None else path
     modules = sys.modules if modules is None else modules
-    own = os.path.realpath(target) + os.sep
-    stale = []
-    for name in provided(target):
-        module = modules.get(name)
-        where = getattr(module, "__file__", None) if module else None
+    if not packages_installed(folder):
+        return False
+    real = os.path.realpath(folder)
+    if real not in {os.path.realpath(entry) for entry in path if entry}:
+        return False
+    own = real + os.sep
+    for name in provided(folder):
+        where = getattr(modules.get(name), "__file__", None)
         if where and not os.path.realpath(where).startswith(own):
-            stale.append(name)
-    return stale
+            return False
+    return True
 
 
-def use_our_packages(target, modules=None):
-    """Forget every top-level module (and its submodules) that `target`
-    provides but this process imported from elsewhere: Odoo imports
-    Debian's `typing_extensions`, `cryptography`, `OpenSSL`, `requests`...
-    before any addon loads, so putting our folder first on sys.path alone
-    would leave the old ones in use, also after a restart. Objects made with
-    the old modules keep working. Returns the names forgotten."""
-    modules = sys.modules if modules is None else modules
-    names = stale_imports(target, modules)
-    for name in names:
-        for key in [k for k in modules if k == name or k.startswith(name + ".")]:
-            del modules[key]
-    if names:
-        importlib.invalidate_caches()
-        _logger.info(
-            "[Apps] Python packages %s now load from %s.", ", ".join(names), target
-        )
-    return names
+def user_site():
+    """(the Odoo user's site-packages folder, None), or (None, why Python
+    does not read it at start)."""
+    import site  # noqa: PLC0415
+
+    if os.environ.get("PYTHONNOUSERSITE"):
+        return None, "PYTHONNOUSERSITE is set for Odoo"
+    if not site.ENABLE_USER_SITE or sys.flags.no_user_site:
+        return None, "Python does not read the user site-packages for Odoo"
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        return None, "Odoo runs as root"
+    try:
+        return site.getusersitepackages(), None
+    except Exception as error:  # noqa: BLE001 - said on the card
+        return None, f"Python has no user site-packages here ({error})"
+
+
+def pth_path(site_dir, series):
+    return os.path.join(site_dir, PTH_NAME.format(series=series))
+
+
+def pth_line(folder):
+    """One line Python's site module runs at start (a `.pth` line that
+    starts with `import`): the folder first on sys.path, when it is there."""
+    return (
+        f"import os, sys; p = {folder!r}; "
+        "os.path.isdir(p) and p not in sys.path and sys.path.insert(0, p)\n"
+    )
+
+
+def write_pth(site_dir, series, folder):
+    """The `.pth` that makes `folder` active at Odoo's next start."""
+    try:
+        os.makedirs(site_dir, exist_ok=True)
+        target = pth_path(site_dir, series)
+        temporary = target + ".tmp"
+        with open(temporary, "w") as handle:
+            handle.write(pth_line(folder))
+        os.replace(temporary, target)
+    except OSError as error:
+        raise SelfInstallError(
+            f"Odoo cannot write {site_dir}, where Python finds what to load at start: {error}"
+        ) from error
+    return target
+
+
+def remove_other_sets(data_dir, series, keep):
+    """Package sets of this series other than `keep`: no process uses them
+    once Odoo restarted with `keep`."""
+    root = python_dir(data_dir, series)
+    try:
+        entries = os.listdir(root)
+    except OSError:
+        return []
+    removed = []
+    for entry in entries:
+        name = entry[: -len(NEW_SUFFIX)] if entry.endswith(NEW_SUFFIX) else entry
+        if KEY_RE.match(name) and entry != keep:
+            shutil.rmtree(os.path.join(root, entry), ignore_errors=True)
+            removed.append(entry)
+    return sorted(removed)
 
 
 def pip_available():
     return importlib.util.find_spec("pip") is not None
 
 
-def install_python(pins, target, run=None, lock=False):
-    """pip install the pinned packages, as given, into `target` and put it
-    first on sys.path. A pin may override a package Odoo already has: the
-    platform tests its pins. Wheels only. With `lock` the lines are a full
-    lock with hashes: pip installs exactly them (`--no-deps
-    --require-hashes`, from a requirements file). Says so plainly when pip
-    is missing or fails."""
-    parsed = parse_lock(pins) if lock else parse_pins(pins)
-    if not parsed:
-        return []
-    if not pip_available():
-        raise SelfInstallError(
-            f"This app needs Python packages ({', '.join(r for _n, _v, r in parsed)}) and pip is not installed for the Python Odoo runs on ({sys.executable}). Install pip and try again."
-        )
-    os.makedirs(target, exist_ok=True)
-    run = run or subprocess.run
+def pip_command(parsed, lock, target, requirements):
+    """pip, as given, into `target`. Wheels only. With `lock` the lines are
+    a full lock with hashes: pip installs exactly them (`--no-deps
+    --require-hashes`, from the requirements file). `-I`: pip does not see
+    the Odoo user's site-packages, so not our own folders either."""
     command = [
         sys.executable,
+        "-I",
         "-m",
         "pip",
         "install",
@@ -687,28 +791,101 @@ def install_python(pins, target, run=None, lock=False):
         "only-if-needed",
         "--only-binary=:all:",
     ]
-    requirements = None
     if lock:
-        handle, requirements = tempfile.mkstemp(prefix="pan-apps-lock-", suffix=".txt")
-        with os.fdopen(handle, "w") as file:
-            file.write("".join(line + "\n" for _n, _v, line in parsed))
         command += ["--no-deps", "--require-hashes", "-r", requirements]
     else:
         command += [req for _n, _v, req in parsed]
+    return command
+
+
+def pip_job(staging, key):
+    return os.path.join(staging, PIP_JOB_PREFIX + key)
+
+
+def start_pip(parsed, lock, job, popen=None):
+    """pip in a process of its own, detached from Odoo's: no time limit of
+    Odoo's stops it half way. Its output goes to `<job>/pip.log`, its exit
+    code to `<job>/exit` when it is done (see `pip_status`)."""
+    shutil.rmtree(job, ignore_errors=True)
+    os.makedirs(job)
+    requirements = os.path.join(job, PIP_REQUIREMENTS)
+    with open(requirements, "w") as handle:
+        handle.write("".join(line + "\n" for _n, _v, line in parsed))
+    target = os.path.join(job, PIP_TARGET)
+    command = pip_command(parsed, lock, target, requirements)
+    popen = popen or subprocess.Popen
     try:
-        result = run(command, capture_output=True, text=True, timeout=PIP_TIMEOUT)
-    except (OSError, subprocess.SubprocessError) as error:
-        raise SelfInstallError(f"pip did not run: {error}") from error
-    finally:
-        if requirements:
-            with contextlib.suppress(OSError):
-                os.remove(requirements)
-    if result.returncode != 0:
-        tail = (result.stderr or result.stdout or "").strip().splitlines()[-3:]
-        raise SelfInstallError(
-            "pip could not install the app's Python packages: " + " ".join(tail)[:300]
+        process = popen(
+            [sys.executable, "-I", "-c", PIP_RUNNER, job, str(PIP_TIMEOUT), *command],
+            cwd=job,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            close_fds=True,
         )
-    put_first_on_path(target)
-    importlib.invalidate_caches()
-    use_our_packages(target)
-    return [f"{name}=={version}" for name, version, _line in parsed]
+    except OSError as error:
+        raise SelfInstallError(f"pip did not run: {error}") from error
+    RUNNING[job] = process
+    with open(os.path.join(job, PIP_PID), "w") as handle:
+        handle.write(str(process.pid))
+    return command
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        with open(f"/proc/{pid}/stat") as handle:
+            return handle.read().split(") ", 1)[1][:1] != "Z"
+    except (OSError, IndexError):
+        return True
+
+
+def pip_status(job):
+    """("none" | "running" | "done" | "failed", pip's last lines)."""
+    process = RUNNING.get(job)
+    if process is not None and process.poll() is not None:
+        RUNNING.pop(job, None)
+    try:
+        with open(os.path.join(job, PIP_EXIT)) as handle:
+            code = handle.read().strip()
+    except OSError:
+        code = None
+    if code is not None:
+        if code == "0":
+            return "done", ""
+        try:
+            with open(os.path.join(job, PIP_LOG), errors="replace") as handle:
+                lines = handle.read().strip().splitlines()
+        except OSError:
+            lines = []
+        return "failed", " ".join(lines[-3:])[:300] or f"exit code {code}"
+    try:
+        with open(os.path.join(job, PIP_PID)) as handle:
+            pid = int(handle.read().strip())
+    except (OSError, ValueError):
+        return (
+            ("failed", "pip stopped without a result")
+            if os.path.isdir(job)
+            else ("none", "")
+        )
+    if _alive(pid):
+        return "running", ""
+    return "failed", "pip stopped without a result"
+
+
+def finish_pip(job, folder, parsed):
+    """Move what pip installed to the set's folder and mark it complete."""
+    target = os.path.join(job, PIP_TARGET)
+    os.makedirs(os.path.dirname(folder), exist_ok=True)
+    shutil.rmtree(folder, ignore_errors=True)
+    shutil.move(target, folder)
+    with open(os.path.join(folder, LOCK_MARK), "w") as handle:
+        handle.write("".join(line + "\n" for _n, _v, line in parsed))
+    shutil.rmtree(job, ignore_errors=True)
+    return folder
