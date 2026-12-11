@@ -1,6 +1,6 @@
 # The store on a self-hosted Odoo
 
-Status: agreed (2026-12-11), not built.
+Status: agreed (2026-12-11). The `pan_apps` side for 19.0 is built (19.0.1.6.0); platform, end-to-end test, README and the 18.0 and 20.0 ports are open.
 
 ## Goal
 
@@ -60,10 +60,16 @@ fails on a module it cannot find.
 
 **Python packages.** Only AI Pro needs packages Odoo does not ship
 (`pydantic-ai-slim`, `markdown2`). `pan_apps` installs the versions the
-catalog pins with `pip install --target <data_dir>/python`, a folder of its
-own that it puts on `sys.path` at load. It never touches Odoo's own
-packages, and refuses (with the package name) when a pinned package
-clashes with one Odoo already has, or when pip is not there.
+catalog pins with `pip install --target <data_dir>/pan_apps_python/<series>`,
+a folder of its own that it puts at the front of `sys.path`, at load and
+right after pip runs. The pins can override Odoo's own packages, and do:
+Debian's older `typing_extensions`, `cryptography` and `pyOpenSSL` would
+shadow what `pydantic-ai-slim` needs, so AI Pro's pins include
+`cryptography` and `pyOpenSSL` (the versions its CI tests with), and Odoo
+works with them. A package already imported before pip ran stays the old
+one in that process; `pan_apps` logs that Odoo should restart and goes on
+with the install. It refuses, with pip's last error lines on the card, when
+pip is not there or fails.
 
 **Counting.** An anonymous ping on install and update: a random id for
 this database, the app and the version. No personal data, and an off
