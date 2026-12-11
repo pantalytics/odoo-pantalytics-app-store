@@ -147,6 +147,7 @@ class TestIdeas(TransactionCase):
             ("not_paying", 403, "paid plan"),
             ("closed", 409, "has closed"),
             ("staging", 403, "is a copy"),
+            ("steward_unconfigured", 503, "not taking ideas"),
         ):
             self.platform.answers[platform.IDEAS_VOTE_PATH] = (code, {"status": status})
             with self.assertRaisesRegex(UserError, sentence):

@@ -55,6 +55,7 @@ REFUSALS = {
     "not_paying": "Only workspaces on a paid plan can propose ideas and vote. You can upgrade under Billing at Pantalytics.",
     "no_workspace": "This Odoo is not part of a Pantalytics workspace. Connect it again in Settings.",
     "staging": "This database is a copy. Propose and vote from the production database.",
+    "steward_unconfigured": "Pantalytics is not taking ideas right now. Try again later.",
 }
 COPY_MESSAGE = REFUSALS["staging"]
 
