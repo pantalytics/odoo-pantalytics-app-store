@@ -47,6 +47,8 @@ class FakePlatform:
         self.calls = []
         self.apps = [_app()]
         self.auto_update = None
+        # The platform hosts this Odoo, unless a test says otherwise.
+        self.hosted = True
         self.staging = False
         self.answers = {}
 
@@ -70,7 +72,11 @@ class FakePlatform:
         if path == platform.HEARTBEAT_PATH:
             return 200, self.entitlement(body["db_uuid"])
         if path == platform.STATE_PATH:
-            return 200, {"apps": self.apps, "auto_update": self.auto_update}
+            return 200, {
+                "apps": self.apps,
+                "auto_update": self.auto_update,
+                "hosted": self.hosted,
+            }
         if path == platform.CATALOG_PATH:
             return 200, {"apps": self.apps, "listings": {}}
         if path == platform.LINK_PREFIX + "/start":

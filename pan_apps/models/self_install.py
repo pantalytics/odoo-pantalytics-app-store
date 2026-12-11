@@ -4,7 +4,8 @@ ours can reach (self-hosted). Pure: no model, no environment of Odoo's; the
 paths come in as arguments, so the tests run it on a folder of their own.
 
 **Where the code comes from.** The archive of exactly the commit the catalog
-names, from `codeload.github.com`. GitHub puts everything in that archive
+names, from `codeload.github.com`, and only of a repository of ours or of
+the OCA (`ALLOWED_OWNERS`). GitHub puts everything in that archive
 under one folder, `<repo>-<commit>`; an archive with anything else in it is
 not that commit and is refused. Unpacking takes plain files only: no
 absolute path, no `..`, no link.
@@ -14,26 +15,44 @@ closure that Odoo does not know yet, from the app's archive and the
 archives of the repositories it requires. Nothing else.
 
 **Where it goes.** `<addons_data_dir>/<module>`, one folder per module, the
-commit in `<module>/.pan_commit`. Each folder is swapped in whole: the new
+commit in `<module>/.pan_commit`, and where it came from (repository,
+series, the app that placed it) in `<module>/.pan_source`. A module another
+app placed is not replaced (`to_place`): only the app that placed it moves
+it to another commit of the same repository. Each folder is swapped in whole: the new
 code is written to `<module>.pan_new`, the folder there now moved to
 `<module>.pan_old`, the new one renamed in. Both sit in a staging folder
 next to the addons folder (same disk, so the renames are atomic), not in
 it: Odoo reads every folder of its addons folder as a module and stops at a
 name that is not one. `Swap.rollback` puts the old folders back,
-`Swap.finish` removes them once the install went through.
+`Swap.finish` removes them once the install went through. A process killed
+in the middle leaves a `.pan_old`: `recover` puts it back when the folder
+it came from is gone or broken, before any swap and when `pan_apps` loads.
+
+**One at a time.** Every database of this server shares the addons folder:
+`locked` takes a lock file in the staging folder (`fcntl.flock`, not
+waiting). Whoever does not get it leaves the work for the next cron run.
 
 **Python packages.** Pinned (`name==version`), installed by pip into a
 folder of our own (`<data_dir>/pan_apps_python/<series>`) that goes to the
 front of `sys.path`. The platform's pins are tested against Odoo's image and
 win over a package Odoo already has (AI Pro pins a newer `cryptography` and
 `pyOpenSSL` next to `pydantic-ai-slim`): Debian's older copies would
-otherwise shadow what the app needs. A package this process imported
-before pip ran stays the old one until Odoo restarts; that is logged.
+otherwise shadow what the app needs. Wheels only (`--only-binary=:all:`):
+no source package runs a setup.py here. When the catalog says the list is
+a full lock with hashes (`python_lock`), pip installs exactly it
+(`--no-deps --require-hashes`). Odoo
+imports some of these (Debian's `typing_extensions`, `cryptography`...)
+before any addon loads, so right after pip and whenever `pan_apps` loads,
+every module the folder provides that was imported from elsewhere is
+forgotten (`use_our_packages`): the next import takes ours.
 """
 
 import ast
+import contextlib
+import fcntl
 import importlib
 import importlib.util
+import json
 import logging
 import os
 import re
@@ -54,6 +73,10 @@ MAX_UNPACKED = 1024 * 1024 * 1024
 DOWNLOAD_TIMEOUT = (10, 120)
 PIP_TIMEOUT = 900
 COMMIT_FILE = ".pan_commit"
+SOURCE_FILE = ".pan_source"
+LOCK_FILE = ".lock"
+# The GitHub owners whose repositories this Odoo takes code from.
+ALLOWED_OWNERS = ("pantalytics", "OCA")
 NEW_SUFFIX = ".pan_new"
 OLD_SUFFIX = ".pan_old"
 
@@ -62,6 +85,10 @@ REPO_RE = re.compile(
 )
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 MODULE_RE = re.compile(r"^\w{1,256}$")
+LOCK_RE = re.compile(
+    r"^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[A-Za-z0-9._,-]+\])?==([A-Za-z0-9][A-Za-z0-9._+!-]*)"
+    r"(?: --hash=sha256:[0-9a-f]{64})+$"
+)
 PIN_RE = re.compile(
     r"^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[A-Za-z0-9._,-]+\])?==([A-Za-z0-9][A-Za-z0-9._+!-]*)$"
 )
@@ -93,8 +120,12 @@ def put_first_on_path(path):
 
 
 def add_python_path(data_dir, series):
-    """Our packages folder at the front of sys.path."""
-    return put_first_on_path(python_dir(data_dir, series))
+    """Our packages folder at the front of sys.path, and the packages in it
+    that Odoo already imported from elsewhere forgotten, so the next import
+    takes ours (see `use_our_packages`)."""
+    path = put_first_on_path(python_dir(data_dir, series))
+    use_our_packages(path)
+    return path
 
 
 def installed_commit(addons_dir, module):
@@ -106,6 +137,32 @@ def installed_commit(addons_dir, module):
     except OSError:
         return None
     return value if COMMIT_RE.match(value) else None
+
+
+def placed_commits(addons_dir):
+    """{module: commit} of every folder we placed in the addons folder."""
+    try:
+        names = os.listdir(addons_dir)
+    except OSError:
+        return {}
+    result = {}
+    for name in names:
+        if MODULE_RE.match(name):
+            commit = installed_commit(addons_dir, name)
+            if commit:
+                result[name] = commit
+    return result
+
+
+def placement(addons_dir, module):
+    """Where a folder we placed came from: {repo, series, app, commit}, or
+    None (not ours, or placed before this was written down)."""
+    try:
+        with open(os.path.join(addons_dir, module, SOURCE_FILE)) as handle:
+            value = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def ensure_writable(path):
@@ -134,7 +191,12 @@ def parse_repo(url):
     match = REPO_RE.match(url or "") if isinstance(url, str) else None
     if not match:
         raise SelfInstallError(f"{url!r} is not a GitHub repository.")
-    return match.group(1), match.group(2)
+    owner = match.group(1)
+    if owner.lower() not in {allowed.lower() for allowed in ALLOWED_OWNERS}:
+        raise SelfInstallError(
+            f"{url} is not a repository of Pantalytics or the OCA; this Odoo takes no code from it."
+        )
+    return owner, match.group(2)
 
 
 def commit_for(entry, series):
@@ -180,6 +242,37 @@ def parse_pins(pins):
             )
         result.append((match.group(1), match.group(3), pin.strip()))
     return result
+
+
+def parse_lock(lines):
+    """[(name, version, line)] of a full lock: every line `name==version`
+    followed by one or more `--hash=sha256:<64 hex>`; anything else is
+    refused."""
+    result = []
+    for line in lines or []:
+        line = " ".join(line.split()) if isinstance(line, str) else None
+        match = LOCK_RE.match(line) if line else None
+        if not match:
+            raise SelfInstallError(
+                f"{line!r} is not a locked Python package (name==version --hash=sha256:...)."
+            )
+        result.append((match.group(1), match.group(3), line))
+    return result
+
+
+def python_for(source, series):
+    """(lines, lock) of the Python packages the app needs on this series:
+    `python` is {series: [lines]} (a series not in it needs nothing), or an
+    older flat list of pins; `python_lock` says the lines are a full,
+    hashed lock."""
+    if not isinstance(source, dict):
+        return [], False
+    python = source.get("python")
+    if isinstance(python, dict):
+        python = python.get(series)
+    if not isinstance(python, list):
+        return [], False
+    return python, source.get("python_lock") is True
 
 
 # ---- download and unpack ----------------------------------------------
@@ -326,7 +419,8 @@ def closure(app, found, known):
 
 def fetch(source, series, app, workdir, known, session=None):
     """Download, check and unpack the app's archives into `workdir`.
-    Returns {module: (path, manifest, commit)} of the modules to place."""
+    Returns {module: (path, manifest, commit, "owner/repo")} of the modules
+    to place."""
     found = {}
     for index, (owner, repo, commit) in enumerate(archives(source, series)):
         archive = os.path.join(workdir, f"{index}.zip")
@@ -336,12 +430,101 @@ def fetch(source, series, app, workdir, known, session=None):
         root = safe_extract(archive, unpacked, repo, commit)
         os.remove(archive)
         for name, (path, manifest) in find_modules(root).items():
-            found.setdefault(name, (path, manifest, commit))
-    plain = {name: (path, manifest) for name, (path, manifest, _c) in found.items()}
+            found.setdefault(name, (path, manifest, commit, f"{owner}/{repo}"))
+    plain = {name: (entry[0], entry[1]) for name, entry in found.items()}
     return {name: found[name] for name in closure(app, plain, known)}
 
 
+def to_place(modules, addons_dir, app):
+    """Split the fetched modules into (to place, kept). The app's own module
+    is placed unless it is already at that commit. A dependency already in
+    the addons folder is replaced only when the app asking for it placed it
+    from the same repository and the commit differs; one another app placed
+    (or anybody else) stays, and is logged."""
+    place, kept = {}, []
+    for name, entry in modules.items():
+        commit, repo = entry[2], entry[3]
+        here = installed_commit(addons_dir, name)
+        if here == commit:
+            continue  # already there
+        if name == app or not os.path.isdir(os.path.join(addons_dir, name)):
+            place[name] = entry
+            continue
+        info = placement(addons_dir, name) or {}
+        if here and info.get("app") == app and info.get("repo") == repo:
+            place[name] = entry
+            continue
+        kept.append(name)
+        _logger.info(
+            "[Apps] %s keeps the module %s as it is (placed by %s from %s at %s), not %s at %s.",
+            app,
+            name,
+            info.get("app") or "someone else",
+            info.get("repo") or "elsewhere",
+            (here or "?")[:12],
+            repo,
+            commit[:12],
+        )
+    return place, kept
+
+
 # ---- the swap ----------------------------------------------------------
+
+
+def recover(addons_dir, staging, downloads=True):
+    """Clean up after a swap a killed process left half done. A `.pan_old`
+    whose module folder is gone or has no manifest goes back; any other
+    leftover is removed, downloads too unless `downloads` is false (the
+    swap's own download is in there). Call with the lock held."""
+    try:
+        entries = os.listdir(staging)
+    except OSError:
+        return []
+    restored = []
+    for entry in sorted(entries):
+        path = os.path.join(staging, entry)
+        if entry.endswith(OLD_SUFFIX):
+            name = entry[: -len(OLD_SUFFIX)]
+            target = os.path.join(addons_dir, name)
+            if MODULE_RE.match(name) and not os.path.isfile(
+                os.path.join(target, "__manifest__.py")
+            ):
+                shutil.rmtree(target, ignore_errors=True)
+                try:
+                    os.replace(path, target)
+                    restored.append(name)
+                    _logger.warning(
+                        "[Apps] put the code of %s back from an interrupted swap.", name
+                    )
+                except OSError as error:
+                    _logger.warning("[Apps] could not put %s back: %s", name, error)
+                continue
+            shutil.rmtree(path, ignore_errors=True)
+        elif entry.endswith(NEW_SUFFIX) or (
+            downloads and entry.startswith("download-")
+        ):
+            shutil.rmtree(path, ignore_errors=True)
+    return restored
+
+
+@contextlib.contextmanager
+def locked(staging):
+    """The lock of the shared addons folder, without waiting: yields True
+    when this process holds it, False when another one does."""
+    os.makedirs(staging, exist_ok=True)
+    handle = open(os.path.join(staging, LOCK_FILE), "a")  # noqa: SIM115 - closed below
+    try:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+    finally:
+        handle.close()
 
 
 class Swap:
@@ -353,11 +536,13 @@ class Swap:
         self.staging = staging
         self.placed = []  # (module, had an old folder)
 
-    def place(self, modules):
-        """modules: {name: (path, manifest, commit)}."""
+    def place(self, modules, app=None, series=None):
+        """modules: {name: (path, manifest, commit, "owner/repo")}; `app`
+        placed them. Call with the lock held."""
         ensure_writable(self.addons_dir)
         os.makedirs(self.staging, exist_ok=True)
-        for name, (path, _manifest, commit) in modules.items():
+        recover(self.addons_dir, self.staging, downloads=False)
+        for name, (path, _manifest, commit, repo) in modules.items():
             new = os.path.join(self.staging, name + NEW_SUFFIX)
             old = os.path.join(self.staging, name + OLD_SUFFIX)
             target = os.path.join(self.addons_dir, name)
@@ -366,6 +551,11 @@ class Swap:
             shutil.copytree(path, new, symlinks=False)
             with open(os.path.join(new, COMMIT_FILE), "w") as handle:
                 handle.write(commit + "\n")
+            with open(os.path.join(new, SOURCE_FILE), "w") as handle:
+                json.dump(
+                    {"repo": repo, "series": series, "app": app, "commit": commit},
+                    handle,
+                )
             had_old = os.path.isdir(target)
             if had_old:
                 os.replace(target, old)
@@ -404,35 +594,77 @@ def workdir(staging):
 # ---- Python packages ---------------------------------------------------
 
 
-def stale_imports(target):
-    """Top-level packages now in `target` that this process already imported
-    from elsewhere: they stay the old version until Odoo restarts."""
+EXTENSION_SUFFIXES = (".py", ".pyc", ".so", ".pyd")
+
+
+def provided(target):
+    """The top-level modules the folder provides: packages, `.py` files and
+    extension files (`_cffi_backend.cpython-312-x86_64-linux-gnu.so`)."""
     try:
         entries = os.listdir(target)
     except OSError:
         return []
+    names = set()
+    for entry in entries:
+        if entry == "__pycache__" or entry.endswith((".dist-info", ".egg-info")):
+            continue
+        if os.path.isdir(os.path.join(target, entry)):
+            name = entry
+        elif entry.endswith(EXTENSION_SUFFIXES):
+            name = entry.split(".", 1)[0]
+        else:
+            continue
+        if name.isidentifier():
+            names.add(name)
+    return sorted(names)
+
+
+def stale_imports(target, modules=None):
+    """Top-level modules now in `target` that this process already imported
+    from elsewhere."""
+    modules = sys.modules if modules is None else modules
     own = os.path.realpath(target) + os.sep
     stale = []
-    for entry in sorted(entries):
-        name = entry[:-3] if entry.endswith(".py") else entry
-        if not name.isidentifier() or name == "__pycache__":
-            continue
-        module = sys.modules.get(name)
+    for name in provided(target):
+        module = modules.get(name)
         where = getattr(module, "__file__", None) if module else None
         if where and not os.path.realpath(where).startswith(own):
             stale.append(name)
     return stale
 
 
+def use_our_packages(target, modules=None):
+    """Forget every top-level module (and its submodules) that `target`
+    provides but this process imported from elsewhere: Odoo imports
+    Debian's `typing_extensions`, `cryptography`, `OpenSSL`, `requests`...
+    before any addon loads, so putting our folder first on sys.path alone
+    would leave the old ones in use, also after a restart. Objects made with
+    the old modules keep working. Returns the names forgotten."""
+    modules = sys.modules if modules is None else modules
+    names = stale_imports(target, modules)
+    for name in names:
+        for key in [k for k in modules if k == name or k.startswith(name + ".")]:
+            del modules[key]
+    if names:
+        importlib.invalidate_caches()
+        _logger.info(
+            "[Apps] Python packages %s now load from %s.", ", ".join(names), target
+        )
+    return names
+
+
 def pip_available():
     return importlib.util.find_spec("pip") is not None
 
 
-def install_python(pins, target, run=None):
+def install_python(pins, target, run=None, lock=False):
     """pip install the pinned packages, as given, into `target` and put it
     first on sys.path. A pin may override a package Odoo already has: the
-    platform tests its pins. Says so plainly when pip is missing or fails."""
-    parsed = parse_pins(pins)
+    platform tests its pins. Wheels only. With `lock` the lines are a full
+    lock with hashes: pip installs exactly them (`--no-deps
+    --require-hashes`, from a requirements file). Says so plainly when pip
+    is missing or fails."""
+    parsed = parse_lock(pins) if lock else parse_pins(pins)
     if not parsed:
         return []
     if not pip_available():
@@ -453,12 +685,24 @@ def install_python(pins, target, run=None):
         target,
         "--upgrade-strategy",
         "only-if-needed",
-        *[req for _n, _v, req in parsed],
+        "--only-binary=:all:",
     ]
+    requirements = None
+    if lock:
+        handle, requirements = tempfile.mkstemp(prefix="pan-apps-lock-", suffix=".txt")
+        with os.fdopen(handle, "w") as file:
+            file.write("".join(line + "\n" for _n, _v, line in parsed))
+        command += ["--no-deps", "--require-hashes", "-r", requirements]
+    else:
+        command += [req for _n, _v, req in parsed]
     try:
         result = run(command, capture_output=True, text=True, timeout=PIP_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as error:
         raise SelfInstallError(f"pip did not run: {error}") from error
+    finally:
+        if requirements:
+            with contextlib.suppress(OSError):
+                os.remove(requirements)
     if result.returncode != 0:
         tail = (result.stderr or result.stdout or "").strip().splitlines()[-3:]
         raise SelfInstallError(
@@ -466,10 +710,5 @@ def install_python(pins, target, run=None):
         )
     put_first_on_path(target)
     importlib.invalidate_caches()
-    stale = stale_imports(target)
-    if stale:
-        _logger.warning(
-            "[Apps] Python packages %s were upgraded; restart Odoo to load the new versions.",
-            ", ".join(stale),
-        )
-    return [req for _n, _v, req in parsed]
+    use_our_packages(target)
+    return [f"{name}=={version}" for name, version, _line in parsed]
