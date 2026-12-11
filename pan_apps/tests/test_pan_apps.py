@@ -47,6 +47,8 @@ class FakePlatform:
         self.calls = []
         self.apps = [_app()]
         self.auto_update = None
+        # The platform hosts this Odoo, unless a test says otherwise.
+        self.hosted = True
         self.staging = False
         self.answers = {}
 
@@ -63,14 +65,18 @@ class FakePlatform:
         ).decode()
         return {"entitlement": payload, "signature": signature}
 
-    def __call__(self, path, body, key=None, method="POST"):
+    def __call__(self, path, body, key=None, method="POST", timeout=None):
         self.calls.append((method, path, body, key))
         if path in self.answers:
             return self.answers[path]
         if path == platform.HEARTBEAT_PATH:
             return 200, self.entitlement(body["db_uuid"])
         if path == platform.STATE_PATH:
-            return 200, {"apps": self.apps, "auto_update": self.auto_update}
+            return 200, {
+                "apps": self.apps,
+                "auto_update": self.auto_update,
+                "hosted": self.hosted,
+            }
         if path == platform.CATALOG_PATH:
             return 200, {"apps": self.apps, "listings": {}}
         if path == platform.LINK_PREFIX + "/start":
@@ -273,6 +279,8 @@ class TestPanApps(PanAppsCase):
         self.assertFalse(self._record())
 
     def test_install_when_not_connected_connects_then_installs(self):
+        # A paid app: a free one installs itself (test_self_install).
+        self.platform.apps = [_app(paid=True)]
         self.Module._cron_sync()
         action = self._record().button_immediate_install()
         self.assertEqual(action["type"], "ir.actions.act_url")
