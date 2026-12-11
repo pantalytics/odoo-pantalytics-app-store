@@ -1,6 +1,6 @@
 # The store on a self-hosted Odoo
 
-Status: proposal (2026-12-11), not built.
+Status: agreed (2026-12-11), not built.
 
 ## Goal
 
@@ -24,8 +24,10 @@ account and only `pan_apps` added:
 3. Activate on Mail Pro asks to connect, then installs.
 4. A newer release of Open Style arrives through Automatic updates, or
    through Update when that is off.
-5. A tampered package is refused, and the refusal is shown on the card.
-6. The same works on 18.0 and 20.0.
+5. A download that is not the commit the catalog names is refused, and
+   the refusal is shown on the card.
+6. AI Pro installs its Python packages and then itself.
+7. The same works on 18.0 and 20.0.
 
 This is an end-to-end test in `tools/`, run in CI on every version branch.
 
@@ -39,19 +41,37 @@ app there, refreshes the module list and installs it. No restart is needed
 for a single server. Python is loaded from disk by each worker when the
 registry reloads.
 
-**Where the code comes from.** The platform serves a package per app and
-series: a zip of the module folder at the head of the version branch, plus
-the app's dependencies from our catalog (the OCA repositories Open
-Accounting needs). It also serves the zip's SHA-256, signed with the
-Ed25519 key `pan_apps` already ships for the entitlement. `pan_apps`
-installs only a package whose signature checks out. Free apps need no
-key to download. Paid apps need the link's key.
+**Where the code comes from.** Straight from GitHub: all our app
+repositories are public. The catalog names, per app and series, the
+repository, the commit and the module folders, plus the OCA repositories
+and modules the app needs. `pan_apps` downloads the archive of exactly
+that commit over HTTPS (`codeload.github.com`) and checks the commit in
+the archive. The platform only says which commit; it serves no code. Paid
+apps are public code too: the plan is enforced by the signed entitlement,
+not by hiding the code.
 
 **Which path.** If the platform knows this Odoo as hosted by us or
 Cloudpepper, the install goes the current way: the provider attaches the
-repository. Otherwise `pan_apps` downloads the package itself. Odoo.sh is
-refused with an explanation: its builds wipe the data folder, so code
-belongs in the project's git repository there.
+repository. Otherwise `pan_apps` downloads the code itself. On Odoo.sh it
+shows how to add the repository as a git submodule instead: Odoo.sh
+builds every branch (staging, dev) from the project's git repository in a
+fresh container, so code put next to it is missing there and the build
+fails on a module it cannot find.
+
+**Python packages.** Only AI Pro needs packages Odoo does not ship
+(`pydantic-ai-slim`, `markdown2`). `pan_apps` installs the versions the
+catalog pins with `pip install --target <data_dir>/python`, a folder of its
+own that it puts on `sys.path` at load. It never touches Odoo's own
+packages, and refuses (with the package name) when a pinned package
+clashes with one Odoo already has, or when pip is not there.
+
+**Counting.** An anonymous ping on install and update: a random id for
+this database, the app and the version. No personal data, and an off
+switch in Settings. Without it GitHub downloads cannot be counted.
+
+**Several servers.** Not supported at the start: the code lands on the
+disk of the server that handled the click, the others do not have it. The
+README says so; most self-hosters run one server.
 
 **Updates.** Same package, newer version. With Automatic updates on, the
 daily sync downloads it, swaps the folder and runs the module upgrade. The
@@ -61,25 +81,22 @@ old folder is kept until the upgrade succeeds, and put back when it fails.
 19.0 and 20.0), and the zip from GitHub. The listing is also our door for
 people who look for Odoo apps there.
 
-## Open questions (default in bold)
+## Decisions (2026-12-11)
 
-1. Package source: **the platform serves signed zips** (it can count
-   installs and sign), or straight from GitHub releases.
-2. Anonymous installs of free apps: **count them by download, no personal
-   data**, or not at all.
-3. Odoo.sh: **refuse with an explanation**, or support through the
-   project's git repository.
-4. Apps that need extra Python packages: **refuse with the package name**,
-   or try `pip install`.
-5. Several Odoo servers behind one load balancer: **not supported at the
-   start; say so in the README**.
-6. `pan_apps` on apps.odoo.com: **yes, free, for 18.0, 19.0 and 20.0**.
+1. Code comes straight from GitHub, at the commit the catalog names.
+2. Anonymous count by ping, off switch in Settings.
+3. Odoo.sh: explain the git submodule, do not install.
+4. Python packages: install pinned versions into a folder of our own.
+5. Several servers: not supported at the start, said in the README.
+6. `pan_apps` on apps.odoo.com: free, for 18.0, 19.0 and 20.0.
 
 ## Work
 
-- `pan_apps`: download, verify and unpack into the data folder; install and
-  update from there; Odoo.sh check; card errors. All three branches.
-- Platform (`odoo-mcp-pro-admin`): the package endpoint, signing, the
-  catalog's dependencies per app, the hosted-or-not answer in the catalog.
+- `pan_apps`: download, check and unpack into the data folder; Python
+  packages; install and update from there; Odoo.sh help; anonymous ping;
+  card errors. All three branches.
+- Platform (`odoo-mcp-pro-admin`): commit, module folders, OCA modules
+  and pinned Python packages per app and series in the catalog; the
+  hosted-or-not answer; the anonymous ping endpoint.
 - An end-to-end test with Docker, and the README for self-hosters.
 - The apps.odoo.com listing.
