@@ -405,21 +405,17 @@ class TestSelfInstall(PanAppsCase):
 
     # --- Python packages ---
 
-    def test_a_package_odoo_has_at_another_version_is_refused(self):
-        self.platform.apps = [_app(source=source(python=["markdown2==2.5.3"]))]
-        record = self._catalog()
-        with (
-            patch.object(self_install, "installed_version", return_value="2.4.0"),
-            patch.object(self_install.subprocess, "run") as run,
-        ):
-            record.button_immediate_install()
-        run.assert_not_called()
-        self.assertEqual(record.pan_store_state, "failed")
-        self.assertIn("markdown2", record.pan_store_error)
-        self.assertEqual(self.installs, [])
-
-    def test_packages_are_installed_into_our_folder_first(self):
-        self.platform.apps = [_app(source=source(python=["markdown2==2.5.3"]))]
+    def test_pins_go_to_pip_as_given_and_our_folder_is_first(self):
+        # Pins may override a package Odoo already has (AI Pro's newer
+        # cryptography and pyOpenSSL): nothing is refused, pip gets them as
+        # the platform wrote them, and our folder is the first on sys.path.
+        pins = [
+            "pydantic-ai-slim[openai,mcp]==2.31.1",
+            "markdown2==2.5.4",
+            "cryptography==51.0.1",
+            "pyOpenSSL==26.5.1",
+        ]
+        self.platform.apps = [_app(source=source(python=pins))]
         record = self._catalog()
         target = self_install.python_dir(self.root, SERIES)
 
@@ -428,28 +424,52 @@ class TestSelfInstall(PanAppsCase):
             stdout = stderr = ""
 
         with (
-            patch.object(self_install, "installed_version", return_value=None),
             patch.object(self_install, "pip_available", return_value=True),
             patch.object(self_install.subprocess, "run", return_value=Done()) as run,
-            patch.object(self_install.sys, "path", list(self_install.sys.path)),
+            patch.object(self_install.sys, "path", [*self_install.sys.path, target]),
         ):
             record.button_immediate_install()
             command = run.call_args.args[0]
-            self.assertIn(target, self_install.sys.path)
-            self.assertEqual(self_install.sys.path[-1], target)
+            self.assertEqual(self_install.sys.path[0], target)
+            self.assertEqual(self_install.sys.path.count(target), 1)
+            self_install.put_first_on_path(target)
+            self.assertEqual(self_install.sys.path.count(target), 1)
         self.assertEqual(command[1:4], ["-m", "pip", "install"])
         self.assertEqual(command[command.index("--target") + 1], target)
         self.assertIn("only-if-needed", command)
-        self.assertEqual(command[-1], "markdown2==2.5.3")
+        self.assertEqual(command[-len(pins) :], pins)
+        self.assertEqual(record.pan_store_state, "installed")
         self.assertEqual(self.installs, [["pan_style_pro_test"]])
+
+    def test_pip_failing_is_on_the_card(self):
+        self.platform.apps = [_app(source=source(python=["markdown2==2.5.4"]))]
+        record = self._catalog()
+
+        class Failed:
+            returncode = 1
+            stdout = ""
+            stderr = "Collecting markdown2\nERROR: No matching distribution found for markdown2==2.5.4"
+
+        with (
+            patch.object(self_install, "pip_available", return_value=True),
+            patch.object(self_install.subprocess, "run", return_value=Failed()),
+        ):
+            record.button_immediate_install()
+        self.assertEqual(record.pan_store_state, "failed")
+        self.assertIn("No matching distribution", record.pan_store_error)
+        self.assertEqual(self.installs, [])
+
+    def test_a_package_imported_before_pip_is_named_for_a_restart(self):
+        target = os.path.join(self.root, "stale-check")
+        os.makedirs(os.path.join(target, "requests"))
+        os.makedirs(os.path.join(target, "pan_not_imported_pkg"))
+        os.makedirs(os.path.join(target, "markdown2-2.5.4.dist-info"))
+        self.assertEqual(self_install.stale_imports(target), ["requests"])
 
     def test_no_pip_is_said_plainly(self):
         self.platform.apps = [_app(source=source(python=["markdown2==2.5.3"]))]
         record = self._catalog()
-        with (
-            patch.object(self_install, "installed_version", return_value=None),
-            patch.object(self_install, "pip_available", return_value=False),
-        ):
+        with patch.object(self_install, "pip_available", return_value=False):
             record.button_immediate_install()
         self.assertIn("pip is not installed", record.pan_store_error)
 
