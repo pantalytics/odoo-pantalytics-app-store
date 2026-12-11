@@ -23,15 +23,18 @@ name that is not one. `Swap.rollback` puts the old folders back,
 `Swap.finish` removes them once the install went through.
 
 **Python packages.** Pinned (`name==version`), installed by pip into a
-folder of our own (`<data_dir>/pan_apps_python/<series>`) that is appended
-to `sys.path`, so Odoo's own packages always come first. A pin whose
-package Odoo already has at another version is refused, with its name.
+folder of our own (`<data_dir>/pan_apps_python/<series>`) that goes to the
+front of `sys.path`. The platform's pins are tested against Odoo's image and
+win over a package Odoo already has (AI Pro pins a newer `cryptography` and
+`pyOpenSSL` next to `pydantic-ai-slim`): Debian's older copies would
+otherwise shadow what the app needs. A package this process imported
+before pip ran stays the old one until Odoo restarts; that is logged.
 """
 
 import ast
 import importlib
-import importlib.metadata
 import importlib.util
+import logging
 import os
 import re
 import shutil
@@ -42,6 +45,8 @@ import tempfile
 import zipfile
 
 import requests
+
+_logger = logging.getLogger(__name__)
 
 CODELOAD = "https://codeload.github.com/{owner}/{repo}/zip/{commit}"
 MAX_DOWNLOAD = 200 * 1024 * 1024
@@ -77,12 +82,19 @@ def python_dir(data_dir, series):
     return os.path.join(data_dir, "pan_apps_python", series)
 
 
-def add_python_path(data_dir, series):
-    """Our packages folder at the end of sys.path: Odoo's own come first."""
-    path = python_dir(data_dir, series)
-    if path not in sys.path:
-        sys.path.append(path)
+def put_first_on_path(path):
+    """`path` at the front of sys.path, once: the pinned packages in it win
+    over older copies Odoo's environment has."""
+    if sys.path[:1] != [path]:
+        while path in sys.path:
+            sys.path.remove(path)
+        sys.path.insert(0, path)
     return path
+
+
+def add_python_path(data_dir, series):
+    """Our packages folder at the front of sys.path."""
+    return put_first_on_path(python_dir(data_dir, series))
 
 
 def installed_commit(addons_dir, module):
@@ -392,19 +404,24 @@ def workdir(staging):
 # ---- Python packages ---------------------------------------------------
 
 
-def _canonical(name):
-    return re.sub(r"[-_.]+", "-", name).lower()
-
-
-def installed_version(name, exclude):
-    """The version of `name` Odoo's environment has, outside our own
-    folder `exclude`; None when it has none."""
-    own = os.path.realpath(exclude)
-    paths = [p for p in sys.path if os.path.realpath(p or ".") != own]
-    for dist in importlib.metadata.distributions(path=paths):
-        if _canonical(dist.metadata["Name"] or "") == _canonical(name):
-            return dist.version
-    return None
+def stale_imports(target):
+    """Top-level packages now in `target` that this process already imported
+    from elsewhere: they stay the old version until Odoo restarts."""
+    try:
+        entries = os.listdir(target)
+    except OSError:
+        return []
+    own = os.path.realpath(target) + os.sep
+    stale = []
+    for entry in sorted(entries):
+        name = entry[:-3] if entry.endswith(".py") else entry
+        if not name.isidentifier() or name == "__pycache__":
+            continue
+        module = sys.modules.get(name)
+        where = getattr(module, "__file__", None) if module else None
+        if where and not os.path.realpath(where).startswith(own):
+            stale.append(name)
+    return stale
 
 
 def pip_available():
@@ -412,17 +429,12 @@ def pip_available():
 
 
 def install_python(pins, target, run=None):
-    """pip install the pinned packages into `target`. Refuses a pin Odoo
-    already has at another version, and says so when pip is missing."""
+    """pip install the pinned packages, as given, into `target` and put it
+    first on sys.path. A pin may override a package Odoo already has: the
+    platform tests its pins. Says so plainly when pip is missing or fails."""
     parsed = parse_pins(pins)
     if not parsed:
         return []
-    for name, version, _req in parsed:
-        have = installed_version(name, target)
-        if have is not None and have != version:
-            raise SelfInstallError(
-                f"This app needs the Python package {name} {version}, and Odoo already has {name} {have}. Installing it would change Odoo's own packages, so it is not installed."
-            )
     if not pip_available():
         raise SelfInstallError(
             f"This app needs Python packages ({', '.join(r for _n, _v, r in parsed)}) and pip is not installed for the Python Odoo runs on ({sys.executable}). Install pip and try again."
@@ -452,7 +464,12 @@ def install_python(pins, target, run=None):
         raise SelfInstallError(
             "pip could not install the app's Python packages: " + " ".join(tail)[:300]
         )
-    if target not in sys.path:
-        sys.path.append(target)
+    put_first_on_path(target)
     importlib.invalidate_caches()
+    stale = stale_imports(target)
+    if stale:
+        _logger.warning(
+            "[Apps] Python packages %s were upgraded; restart Odoo to load the new versions.",
+            ", ".join(stale),
+        )
     return [req for _n, _v, req in parsed]
