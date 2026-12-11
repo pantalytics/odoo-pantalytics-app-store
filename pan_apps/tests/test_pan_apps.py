@@ -106,7 +106,7 @@ class PanAppsCase(TransactionCase):
         self.Link = self.env["pan.apps.link"]
         self.Module = self.env["ir.module.module"]
         self.params = self.env["ir.config_parameter"].sudo()
-        self.uuid = self.params.get_param("database.uuid")
+        self.uuid = self.params.get_str("database.uuid")
 
     def _connect(self):
         self.Link.accept_key(KEY)
@@ -158,7 +158,7 @@ class TestPanApps(PanAppsCase):
     def test_a_neutralized_database_is_a_copy(self):
         self._connect()
         self.assertFalse(self.Link.is_copy())
-        self.params.set_param("database.is_neutralized", True)
+        self.params.set_bool("database.is_neutralized", True)
         self.assertTrue(self.Link.is_copy())
 
     # --- the store in Apps ---
@@ -225,7 +225,7 @@ class TestPanApps(PanAppsCase):
 
     def test_activate_with_automatic_updates_off_says_so(self):
         self._connect()
-        self.params.set_param("pan_apps.auto_update", "off")
+        self.params.set_str("pan_apps.auto_update", "off")
         self._record().button_immediate_install()
         self.assertFalse(self.platform.calls[-1][2]["auto_update"])
 
@@ -237,7 +237,7 @@ class TestPanApps(PanAppsCase):
 
     def test_a_copy_installs_nothing(self):
         self._connect()
-        self.params.set_param("database.is_neutralized", True)
+        self.params.set_bool("database.is_neutralized", True)
         calls = len(self.platform.calls)
         with self.assertRaisesRegex(UserError, "is a copy"):
             self._record().button_immediate_install()
@@ -317,7 +317,7 @@ class TestPanApps(PanAppsCase):
         method, path, body, _k = self.platform.calls[-1]
         self.assertEqual((method, path), ("PUT", platform.AUTO_UPDATE_PATH))
         self.assertEqual(body["enabled"], False)
-        self.assertEqual(self.params.get_param("pan_apps.auto_update"), "off")
+        self.assertEqual(self.params.get_str("pan_apps.auto_update"), "off")
         self.assertFalse(
             self.env["res.config.settings"].create({}).pan_apps_auto_update
         )
@@ -333,7 +333,7 @@ class TestPanApps(PanAppsCase):
         )
         with self.assertRaises(UserError):
             settings.execute()
-        self.assertNotEqual(self.params.get_param("pan_apps.auto_update"), "off")
+        self.assertNotEqual(self.params.get_str("pan_apps.auto_update"), "off")
 
     def test_automatic_updates_is_on_by_default(self):
         self.assertTrue(self.env["res.config.settings"].create({}).pan_apps_auto_update)

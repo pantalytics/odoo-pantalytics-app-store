@@ -84,7 +84,7 @@ class TestIdeas(TransactionCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.Idea = self.env["pan.apps.idea"]
-        self.uuid = self.env["ir.config_parameter"].sudo().get_param("database.uuid")
+        self.uuid = self.env["ir.config_parameter"].sudo().get_str("database.uuid")
         self.env["pan.apps.link"].accept_key(KEY)
 
     def _last(self):
@@ -203,9 +203,7 @@ class TestIdeas(TransactionCase):
 
     def test_a_copy_reads_but_never_proposes_or_votes(self):
         self.Idea.action_open()
-        self.env["ir.config_parameter"].sudo().set_param(
-            "database.is_neutralized", True
-        )
+        self.env["ir.config_parameter"].sudo().set_bool("database.is_neutralized", True)
         idea = self.Idea.search([("idea_id", "=", 1)])
         calls = len(self.platform.calls)
         with self.assertRaisesRegex(UserError, "is a copy"):

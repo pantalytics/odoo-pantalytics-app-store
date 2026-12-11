@@ -98,7 +98,7 @@ class IrModuleModule(models.Model):
         auto = answer.get("auto_update")
         if isinstance(auto, bool):
             params = self.env["ir.config_parameter"].sudo()
-            params.set_param("pan_apps.auto_update", "on" if auto else "off")
+            params.set_str("pan_apps.auto_update", "on" if auto else "off")
         self._pan_apply_store(answer)
         link.sudo().write({"last_sync": fields.Datetime.now()})
 
@@ -220,7 +220,7 @@ class IrModuleModule(models.Model):
                 self._pan_read_catalog()
         except Exception as error:  # noqa: BLE001 - logged, never raised
             _logger.warning("[Apps] reading the catalog failed: %s", error)
-        params.set_param(
+        params.set_str(
             CATALOG_READ_PARAM, fields.Datetime.to_string(fields.Datetime.now())
         )
 
@@ -228,7 +228,7 @@ class IrModuleModule(models.Model):
     def _cron_sync(self):
         link = self._pan_connected()
         if not link:
-            read = self.env["ir.config_parameter"].sudo().get_param(CATALOG_READ_PARAM)
+            read = self.env["ir.config_parameter"].sudo().get_str(CATALOG_READ_PARAM)
             last = fields.Datetime.to_datetime(read) if read else None
             if not last or last < fields.Datetime.now() - RESYNC_AFTER:
                 self._pan_catalog_guarded()
@@ -260,15 +260,13 @@ class IrModuleModule(models.Model):
             self.ensure_one()
             Link = self.env["pan.apps.link"]
             action = Link.action_connect()
-            self.env["ir.config_parameter"].sudo().set_param(
+            self.env["ir.config_parameter"].sudo().set_str(
                 INSTALL_AFTER_CONNECT_PARAM, self.pan_store_key
             )
             return action
         link = self._pan_link()
         auto = (
-            self.env["ir.config_parameter"]
-            .sudo()
-            .get_param("pan_apps.auto_update", "on")
+            self.env["ir.config_parameter"].sudo().get_str("pan_apps.auto_update", "on")
             != "off"
         )
         for module in self:
@@ -322,10 +320,10 @@ class IrModuleModule(models.Model):
         failure is recorded on the link, never raised: the connection
         itself went through."""
         params = self.env["ir.config_parameter"].sudo()
-        key = params.get_param(INSTALL_AFTER_CONNECT_PARAM)
+        key = params.get_str(INSTALL_AFTER_CONNECT_PARAM)
         if not key:
             return
-        params.set_param(INSTALL_AFTER_CONNECT_PARAM, False)
+        params.set_str(INSTALL_AFTER_CONNECT_PARAM, False)
         module = self.sudo().search([("pan_store_key", "=", key)], limit=1)
         if not module or not module._pan_from_store():
             return
