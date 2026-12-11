@@ -63,7 +63,7 @@ class FakePlatform:
         ).decode()
         return {"entitlement": payload, "signature": signature}
 
-    def __call__(self, path, body, key=None, method="POST"):
+    def __call__(self, path, body, key=None, method="POST", timeout=None):
         self.calls.append((method, path, body, key))
         if path in self.answers:
             return self.answers[path]
@@ -273,6 +273,8 @@ class TestPanApps(PanAppsCase):
         self.assertFalse(self._record())
 
     def test_install_when_not_connected_connects_then_installs(self):
+        # A paid app: a free one installs itself (test_self_install).
+        self.platform.apps = [_app(paid=True)]
         self.Module._cron_sync()
         action = self._record().button_immediate_install()
         self.assertEqual(action["type"], "ir.actions.act_url")
