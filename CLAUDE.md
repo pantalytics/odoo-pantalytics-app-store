@@ -6,6 +6,18 @@ agent) lives in `pantalytics/odoo-mcp-pro-admin`: `apps/pan_apps.py`,
 `apps/pan_apps_store.py` and `hosting_agent/`. A change to what the module
 sends or expects is a change in both repositories.
 
+## Branches
+
+Release route as in our other app repos (vault `💻 Product/Infra/Release route per kind of project`):
+
+- `main` is **staging** (Odoo 19 code). Work in feature branches, PRs go to `main`.
+  Staging instances on Cloudpepper follow `main`.
+- `18.0`, `19.0` and `20.0` are **production**, one per Odoo version. `19.0` is
+  updated only by promoting `main`; `18.0` and `20.0` carry the port of the same
+  change to that version. Never commit to a version branch directly.
+- CI picks the Odoo image from the manifest's `version`, so the same
+  `tools/ci_test.sh` tests every branch on its own Odoo.
+
 ## Checks
 
 ```bash
