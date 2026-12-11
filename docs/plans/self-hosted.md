@@ -1,6 +1,6 @@
 # The store on a self-hosted Odoo
 
-Status: agreed (2026-12-11), not built.
+Status: agreed (2026-12-11). The `pan_apps` side for 19.0 is built (19.0.1.6.0); platform, end-to-end test, README and the 18.0 and 20.0 ports are open.
 
 ## Goal
 

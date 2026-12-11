@@ -35,6 +35,8 @@ CATALOG_PATH = "/api/v1/apps/catalog"
 INSTALL_PATH = "/api/v1/apps/install"
 UPDATE_PATH = "/api/v1/apps/update"
 AUTO_UPDATE_PATH = "/api/v1/apps/auto_update"
+# The anonymous count of installs and updates, no key.
+PING_PATH = "/api/v1/apps/ping"
 IDEAS_LIST_PATH = "/api/v1/apps/ideas/list"
 IDEAS_GET_PATH = "/api/v1/apps/ideas/get"
 IDEAS_PROPOSE_PATH = "/api/v1/apps/ideas/propose"
@@ -86,7 +88,7 @@ def public_key():
     return override
 
 
-def call(path, body, key=None, method="POST"):
+def call(path, body, key=None, method="POST", timeout=TIMEOUT):
     """(status code, JSON body) of one call. Never follows a redirect: the
     key goes to the platform's address and nowhere else."""
     headers = {"Authorization": f"Bearer {key}"} if key else {}
@@ -96,7 +98,7 @@ def call(path, body, key=None, method="POST"):
             server_url() + path,
             json=body,
             headers=headers,
-            timeout=TIMEOUT,
+            timeout=timeout,
             allow_redirects=False,
         )
     except requests.RequestException as error:
