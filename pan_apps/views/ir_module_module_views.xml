@@ -38,6 +38,8 @@
                 <field name="pan_update_available" invisible="1"/>
                 <field name="pan_updating" invisible="1"/>
                 <button name="action_pan_update" string="Update" type="object" class="btn btn-primary me-1" invisible="state != 'installed' or not pan_update_available or pan_updating" groups="base.group_system"/>
+                <field name="pan_store_key" invisible="1"/>
+                <button name="action_pan_suggest_idea" string="Suggest an idea" type="object" class="btn btn-secondary me-1" invisible="not pan_store_key or state != 'installed'" groups="base.group_system"/>
             </xpath>
             <xpath expr="//sheet" position="before">
                 <div class="alert alert-danger mb-0" role="alert" invisible="pan_store_state != 'failed'">

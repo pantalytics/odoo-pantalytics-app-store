@@ -1,4 +1,7 @@
 from . import (
+    idea,  # noqa: F401
+    idea_propose,  # noqa: F401
+    insights,  # noqa: F401
     ir_module_module,  # noqa: F401
     link,  # noqa: F401
     res_config_settings,  # noqa: F401

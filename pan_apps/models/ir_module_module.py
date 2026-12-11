@@ -224,6 +224,16 @@ class IrModuleModule(models.Model):
         self.env.ref("pan_apps.cron_sync")._trigger()
         return {"type": "ir.actions.client", "tag": "reload"}
 
+    def action_pan_suggest_idea(self):
+        """Suggest an idea for this app: the Propose dialog of Apps > Ideas,
+        with the app already chosen."""
+        self.ensure_one()
+        return (
+            self.env["pan.apps.idea"]
+            .with_context(default_about=self.pan_store_key)
+            .action_propose()
+        )
+
     def action_pan_retry_sync(self):
         self._pan_sync()
         return {"type": "ir.actions.client", "tag": "reload"}

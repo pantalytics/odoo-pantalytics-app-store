@@ -12,7 +12,7 @@ not do. Stored as `pan_apps.auto_update` = on / off (no value is on).
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
-from . import platform
+from . import insights, platform
 
 PARAM = "pan_apps.auto_update"
 
@@ -21,6 +21,9 @@ class ResConfigSettings(models.TransientModel):
     _inherit = "res.config.settings"
 
     pan_apps_auto_update = fields.Boolean("Automatic updates", default=True)
+    pan_apps_share_insights = fields.Boolean(
+        "Share usage counts with Pantalytics", default=False
+    )
     pan_apps_status = fields.Char(compute="_compute_pan_apps_link")
     pan_apps_connected = fields.Boolean(compute="_compute_pan_apps_link")
     pan_apps_pending = fields.Boolean(compute="_compute_pan_apps_link")
@@ -44,10 +47,12 @@ class ResConfigSettings(models.TransientModel):
         res = super().get_values()
         value = self.env["ir.config_parameter"].sudo().get_param(PARAM, "on")
         res["pan_apps_auto_update"] = value != "off"
+        res["pan_apps_share_insights"] = self.env["pan.apps.insights"].enabled()
         return res
 
     def set_values(self):
         super().set_values()
+        self._set_share_insights()
         params = self.env["ir.config_parameter"].sudo()
         was = params.get_param(PARAM, "on") != "off"
         want = bool(self.pan_apps_auto_update)
@@ -66,6 +71,20 @@ class ResConfigSettings(models.TransientModel):
                 )
             )
         params.set_param(PARAM, "on" if want else "off")
+
+    def _set_share_insights(self):
+        """Off by default. Turning it off asks the platform to delete what
+        it has right away (`pan.apps.insights.withdraw_guarded`)."""
+        Insights = self.env["pan.apps.insights"]
+        want = bool(self.pan_apps_share_insights)
+        if want == Insights.enabled():
+            return
+        params = self.env["ir.config_parameter"].sudo()
+        params.set_param(insights.PARAM, "on" if want else "off")
+        if want:
+            params.set_param(insights.PENDING_DELETE_PARAM, False)
+        else:
+            Insights.withdraw_guarded()
 
     def action_pan_apps_connect(self):
         return self.env["pan.apps.link"].action_connect()

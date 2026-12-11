@@ -33,6 +33,11 @@ STATE_PATH = "/api/v1/apps/state"
 INSTALL_PATH = "/api/v1/apps/install"
 UPDATE_PATH = "/api/v1/apps/update"
 AUTO_UPDATE_PATH = "/api/v1/apps/auto_update"
+IDEAS_LIST_PATH = "/api/v1/apps/ideas/list"
+IDEAS_GET_PATH = "/api/v1/apps/ideas/get"
+IDEAS_PROPOSE_PATH = "/api/v1/apps/ideas/propose"
+IDEAS_VOTE_PATH = "/api/v1/apps/ideas/vote"
+INSIGHTS_PATH = "/api/v1/apps/insights"
 TIMEOUT = 20
 
 

@@ -175,6 +175,7 @@ class PanAppsLink(models.Model):
     def action_disconnect(self):
         self.ensure_one()
         self._check_admin()
+        self.env["pan.apps.insights"].withdraw_before_disconnect()
         self.sudo().write(
             {
                 "status": "not_connected",
@@ -196,9 +197,10 @@ class PanAppsLink(models.Model):
         except platform.PlatformError as error:
             raise UserError(str(error)) from error
 
-    def store_call(self, path, body, method="POST"):
+    def store_call(self, path, body, method="POST", refusals=None):
         """One call of the store routes with this database's key. Returns
-        the answer, or raises UserError with what the refusal means."""
+        the answer, or raises UserError with what the refusal means:
+        `refusals` first (a screen's own sentences), then REFUSALS."""
         self.ensure_one()
         key = self.sudo().key
         if self.status != "active" or not key:
@@ -217,7 +219,11 @@ class PanAppsLink(models.Model):
             self.sudo().write(
                 {"status": "revoked" if status == "revoked" else "invalid"}
             )
-        message = REFUSALS.get(status) or _("Pantalytics answered HTTP %s.", code)
+        message = (
+            (refusals or {}).get(status)
+            or REFUSALS.get(status)
+            or _("Pantalytics answered HTTP %s.", code)
+        )
         raise UserError(_(message))
 
     # ---- heartbeat -----------------------------------------------------
