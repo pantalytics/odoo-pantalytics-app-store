@@ -46,7 +46,11 @@ own check, puts them back as they were (`reset_interrupted`).
 fills the package folder and a `.pth` file makes it active from Python's
 start (see `self_install`); the card then asks to restart Odoo. Once the
 packages are active in the process that runs the cron, the app installs.
-Odoo never switches packages in a running process.
+Odoo never switches packages in a running process. Only a full lock is
+installed; the folder holds one set for the server, the union of the
+locks of its apps (`_pan_python_union`), and an app that pins a package
+at another version than an installed app is refused. A hosted Odoo
+removes the `.pth` and the sets (`_pan_drop_python_sets`).
 
 A failure puts the old code back (`.pan_old`), leaves the app as it was and
 says why on its card (`pan_store_state` failed, `pan_store_error`).
@@ -297,7 +301,10 @@ class IrModuleModule(models.Model):
         itself (an install before it was connected) that another addons
         path, the provider's repository, also has. Ours come first on the
         addons path and would hide the provider's code: they go, and the
-        next registry load takes the provider's. Never raises."""
+        next registry load takes the provider's. The Python packages this
+        Odoo installed itself go too (`_pan_drop_python_sets`). Never
+        raises."""
+        self._pan_drop_python_sets()
         try:
             own = addons_dir()
             names = [
@@ -327,6 +334,54 @@ class IrModuleModule(models.Model):
         except Exception:  # noqa: BLE001 - never in the way of the sync
             _logger.exception(
                 "[Apps] could not check for copies the provider's code replaces"
+            )
+            return []
+
+    @api.model
+    def _pan_drop_python_sets(self):
+        """On the hosted path: the `.pth` and the Python package sets this
+        Odoo installed itself (an install before it was hosted). They would
+        come first on sys.path, over the packages the provider installs.
+        The `.pth` goes now, the sets once no process of this Odoo uses
+        them (after a restart). Kept while another database of this server
+        still installs apps itself. Never raises."""
+        try:
+            root = self_install.python_dir(data_dir(), series())
+            site_dir, _why = self_install.user_site()
+            pth = site_dir and self_install.pth_path(site_dir, series(), data_dir())
+            if not os.path.isdir(root) and not (pth and os.path.exists(pth)):
+                return []
+            stage = self_install.staging_dir(data_dir(), series())
+            with self_install.locked(stage) as held:
+                if not held:
+                    return []
+                dbname = self.env.cr.dbname
+                self_install.write_wanted(data_dir(), series(), dbname, {})
+                others = [
+                    database
+                    for database, apps in self_install.read_wanted(data_dir(), series())
+                    if apps
+                ]
+                if others:
+                    return []
+                dropped = site_dir and self_install.remove_pth(
+                    site_dir, series(), data_dir()
+                )
+                removed = self_install.remove_other_sets(
+                    data_dir(),
+                    series(),
+                    self_install.referenced_sets(data_dir(), series()),
+                )
+            if dropped or removed:
+                _logger.warning(
+                    "[Apps] this Odoo is hosted: removed the Python packages it installed itself (%s%s). Restart Odoo so it runs on the provider's packages only.",
+                    "the .pth file, " if dropped else "",
+                    ", ".join(removed) or "no unused package sets",
+                )
+            return removed
+        except Exception:  # noqa: BLE001 - never in the way of the sync
+            _logger.exception(
+                "[Apps] could not remove the Python packages installed here"
             )
             return []
 
@@ -535,6 +590,8 @@ class IrModuleModule(models.Model):
             )
         else:
             self._pan_dequeue(name)
+            if path == "self":
+                self._pan_python_record()
         self._pan_commit()
 
     @api.model
@@ -674,19 +731,30 @@ class IrModuleModule(models.Model):
     def _pan_python_ready(self, operation):
         """The app's Python packages, in steps over cron runs: pip in a
         process of its own, then a `.pth` that makes the folder active from
-        Python's start, then a restart of Odoo. Returns None once the
-        packages are active in this process (the app can be installed), or
-        why it waits (on the card). Raises what the person must fix."""
+        Python's start, then a restart of Odoo. The folder holds one set for
+        the whole server: the union of what every app with packages
+        installed or queued here needs (`_pan_python_union`). Returns None
+        once that set is active in this process (the app can be installed),
+        or why it waits (on the card). Raises what the person must fix."""
         self.ensure_one()
-        lines, lock = self_install.python_for(self.pan_source, series())
-        parsed = self_install.parse_python(lines, lock)
-        if not parsed:
-            return None
-        key = self_install.lock_key(parsed, lock)
-        folder = self_install.packages_dir(data_dir(), series(), key)
         app = self.shortdesc or self.name
+        lines, lock = self_install.python_for(self.pan_source, series())
+        if not lines:
+            return None
+        if not lock:
+            raise self_install.SelfInstallError(
+                _(
+                    "%s needs Python packages that are not a full lock (every package and each of its dependencies pinned, with hashes). This Odoo installs only a lock: pip would otherwise put unpinned dependencies first on Python's path, over Odoo's own. Ask Pantalytics for a version of the app with a lock.",
+                    app,
+                )
+            )
+        union = self._pan_python_union(self_install.parse_lock(lines))
+        key = self_install.lock_key(union)
+        folder = self_install.packages_dir(data_dir(), series(), key)
+        site_dir, why = self_install.user_site()
         if self_install.packages_active(folder):
-            removed = self_install.remove_other_sets(data_dir(), series(), key)
+            keep = self_install.referenced_sets(data_dir(), series(), site_dir)
+            removed = self_install.remove_other_sets(data_dir(), series(), keep | {key})
             if removed:
                 _logger.info("[Apps] removed unused Python package sets %s", removed)
             return None
@@ -695,7 +763,7 @@ class IrModuleModule(models.Model):
                 raise self_install.SelfInstallError(
                     _(
                         "This app needs Python packages (%(packages)s) and pip is not installed for the Python Odoo runs on (%(python)s). Install pip and try again.",
-                        packages=", ".join(r for _n, _v, r in parsed)[:200],
+                        packages=", ".join(f"{n}=={v}" for n, v, _r in union)[:200],
                         python=self_install.sys.executable,
                     )
                 )
@@ -709,15 +777,20 @@ class IrModuleModule(models.Model):
                 )
             if status in ("none", "running"):
                 if status == "none":
-                    self_install.start_pip(parsed, lock, job)
+                    self_install.start_pip(union, job)
                     _logger.info("[Apps] pip installs the Python packages of %s", app)
                 return _(
                     "Installing the Python packages of %s with pip; this takes a few minutes.",
                     app,
                 )
-            self_install.finish_pip(job, folder, parsed)
+            self_install.finish_pip(job, folder, union)
             _logger.info("[Apps] the Python packages of %s are in %s", app, folder)
-        site_dir, why = self_install.user_site()
+        if site_dir and not self_install.pth_applies(data_dir()):
+            why = _(
+                "Odoo was not started as odoo, odoo-bin or python -m odoo with data_dir %s, which is what the file in the user site-packages checks",
+                data_dir(),
+            )
+            site_dir = None
         if not site_dir:
             raise self_install.SelfInstallError(
                 _(
@@ -728,7 +801,7 @@ class IrModuleModule(models.Model):
                     button=_("Activate") if operation == "install" else _("Update"),
                 )
             )
-        self_install.write_pth(site_dir, series(), folder)
+        self_install.write_pth(site_dir, series(), data_dir(), folder)
         if operation == "install":
             return _(
                 "Restart Odoo to finish installing %s: its Python packages load at start.",
@@ -738,6 +811,89 @@ class IrModuleModule(models.Model):
             "Restart Odoo to finish updating %s: its Python packages load at start.",
             app,
         )
+
+    def _pan_python_wanted(self, exclude=None):
+        """{app: (lock lines, installed)} of this database's apps with
+        Python packages, installed or queued, but `exclude`. An installed
+        app keeps the lines it was installed with (written down by
+        `_pan_python_union`); a queued one has the catalog's."""
+        dbname = self.env.cr.dbname
+        before = dict(self_install.read_wanted(data_dir(), series())).get(dbname, {})
+        queued = self._pan_queued()
+        result = {}
+        for record in self.sudo().search([("pan_store_key", "!=", False)]):
+            if record.name == exclude:
+                continue
+            installed = record.state in ("installed", "to upgrade")
+            if not installed and record.name not in queued:
+                continue
+            lines = None
+            if installed and record.name not in queued:
+                lines = before.get(record.name)
+            if lines is None:
+                lines, lock = self_install.python_for(record.pan_source, series())
+                if not lock:
+                    continue
+            try:
+                if not self_install.parse_lock(lines):
+                    continue
+            except self_install.SelfInstallError:
+                continue
+            result[record.name] = (
+                lines,
+                installed and record.name not in queued,
+            )
+        return result
+
+    def _pan_python_union(self, parsed):
+        """One set of packages for this server: this app's lock, then those
+        of the apps installed here, then those the other databases of this
+        server wrote down (the newest first; this app's own entry there is
+        replaced, its code is shared), then the queued ones here. A package
+        an installed app pins at another version refuses this app. Writes
+        down what this database's apps need."""
+        self.ensure_one()
+        dbname = self.env.cr.dbname
+        mine = self._pan_python_wanted(exclude=self.name)
+        others, seen = [], {self.name}
+        for name, (lines, firm) in mine.items():
+            if firm:
+                others.append((name, self_install.parse_lock(lines), True))
+                seen.add(name)
+        for database, apps in self_install.read_wanted(data_dir(), series()):
+            if database == dbname:
+                continue
+            for name, lines in sorted(apps.items()):
+                if name in seen:
+                    continue
+                try:
+                    others.append((name, self_install.parse_lock(lines), True))
+                except self_install.SelfInstallError:
+                    continue
+                seen.add(name)
+        for name, (lines, firm) in mine.items():
+            if not firm and name not in seen:
+                others.append((name, self_install.parse_lock(lines), False))
+        union = self_install.union_lock(self.shortdesc or self.name, parsed, others)
+        wanted = {name: lines for name, (lines, _firm) in mine.items()}
+        wanted[self.name] = [line for _n, _v, line in parsed]
+        self_install.write_wanted(data_dir(), series(), dbname, wanted)
+        return union
+
+    @api.model
+    def _pan_python_record(self):
+        """Write down again what this database's apps with Python packages
+        need, after an install or update ended. Never raises."""
+        try:
+            wanted = {
+                name: lines
+                for name, (lines, _firm) in self._pan_python_wanted().items()
+            }
+            self_install.write_wanted(data_dir(), series(), self.env.cr.dbname, wanted)
+        except Exception:  # noqa: BLE001 - written again at the next install
+            _logger.warning(
+                "[Apps] could not write down the apps' Python packages", exc_info=True
+            )
 
     def _pan_waiting(self, operation, message):
         """The card says why the install or update waits."""

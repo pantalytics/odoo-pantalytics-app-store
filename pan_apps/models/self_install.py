@@ -32,17 +32,38 @@ it came from is gone or broken, before any swap and when `pan_apps` loads.
 `locked` takes a lock file in the staging folder (`fcntl.flock`, not
 waiting). Whoever does not get it leaves the work for the next cron run.
 
-**Python packages.** Pinned (`name==version`, or a full lock with hashes,
-`python_lock`), installed by pip, wheels only, into a folder per set of
-packages (`<data_dir>/pan_apps_python/<series>/<key>`). pip runs in a
-process of its own, detached from Odoo's (`start_pip`): Odoo's time limits
-on a cron worker do not stop it, and later cron runs read its result
-(`pip_status`). The set overrides Odoo's own packages (AI Pro pins a newer
-`cryptography` and `pyOpenSSL`), so it must be active before Odoo imports
-anything: a `.pth` file in the Odoo user's site-packages (`write_pth`)
-puts the folder first on sys.path when Python starts. A running process
-never switches packages; Odoo is restarted, and the app installs once the
-packages are active in the process that installs it (`packages_active`).
+**Python packages.** Only a full lock (`python_lock`: every package and
+every dependency `name==version` with its hashes): pip `--target` puts
+what it installs first on sys.path, so an unpinned dependency would
+override Odoo's own. Installed by pip, `--no-deps --require-hashes`,
+wheels only, into a folder per set of packages
+(`<data_dir>/pan_apps_python/<series>/<key>`). One set per data_dir and
+series, the union of the locks of every app with packages installed or
+queued on the server (`union_lock`; each database writes down what its
+apps need, `write_wanted`); two apps that pin one package at different
+versions cannot share it, and the second is refused. pip runs in a
+process of its own, detached from Odoo's (`start_pip`): Odoo's time
+limits on a cron worker do not stop it, and later cron runs read its
+result (`pip_status`). The set overrides Odoo's own packages (AI Pro pins
+a newer `cryptography` and `pyOpenSSL`), so it must be active before Odoo
+imports anything: a `.pth` file in the Odoo user's site-packages
+(`write_pth`) puts the folder first on sys.path when Python starts. A
+running process never switches packages; Odoo is restarted, and the app
+installs once the packages are active in the process that installs it
+(`packages_active`).
+
+**Whose `.pth`.** The user's site-packages is read by every Python process
+of that OS user: other Odoo instances, other scripts. So there is one
+`.pth` per data_dir (`pan_apps-<series>-<hash of the data_dir>.pth`), and
+its line acts only in an Odoo server of that data_dir (`PTH_HELPER`,
+written next to it as `pan_apps_pth.py`): the process runs `odoo`,
+`odoo-bin` or `python -m odoo`, and the data_dir Odoo will use, read from
+its command line (`-D`/`--data-dir`, `-c`/`--config`), `ODOO_RC` or
+`~/.odoorc` and Odoo's default (`~/.local/share/Odoo`), is the one in the
+file's name. When the data_dir cannot be told (an unreadable config
+file), the line acts: a single instance is the common case. The Odoo that
+writes the `.pth` checks it would act in its own process (`pth_applies`);
+when it would not, the card asks for PYTHONPATH instead.
 """
 
 import ast
@@ -88,9 +109,7 @@ LOCK_RE = re.compile(
     r"^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[A-Za-z0-9._,-]+\])?==([A-Za-z0-9][A-Za-z0-9._+!-]*)"
     r"(?: --hash=sha256:[0-9a-f]{64})+$"
 )
-PIN_RE = re.compile(
-    r"^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[A-Za-z0-9._,-]+\])?==([A-Za-z0-9][A-Za-z0-9._+!-]*)$"
-)
+HASH_RE = re.compile(r"--hash=sha256:([0-9a-f]{64})")
 
 
 class SelfInstallError(Exception):
@@ -210,20 +229,6 @@ def archives(source, series):
     return result
 
 
-def parse_pins(pins):
-    """[(name, version, requirement)] of `name==version` pins; anything
-    else (an option, a URL, a range) is refused."""
-    result = []
-    for pin in pins or []:
-        match = PIN_RE.match(pin.strip()) if isinstance(pin, str) else None
-        if not match:
-            raise SelfInstallError(
-                f"{pin!r} is not a pinned Python package (name==version)."
-            )
-        result.append((match.group(1), match.group(3), pin.strip()))
-    return result
-
-
 def parse_lock(lines):
     """[(name, version, line)] of a full lock: every line `name==version`
     followed by one or more `--hash=sha256:<64 hex>`; anything else is
@@ -244,7 +249,7 @@ def python_for(source, series):
     """(lines, lock) of the Python packages the app needs on this series:
     `python` is {series: [lines]} (a series not in it needs nothing), or an
     older flat list of pins; `python_lock` says the lines are a full,
-    hashed lock."""
+    hashed lock. Only a lock is installed (see the module's doc)."""
     if not isinstance(source, dict):
         return [], False
     python = source.get("python")
@@ -604,7 +609,7 @@ def workdir(staging):
 
 EXTENSION_SUFFIXES = (".py", ".pyc", ".so", ".pyd")
 LOCK_MARK = ".pan_lock"
-PTH_NAME = "pan_apps-{series}.pth"
+PTH_NAME = "pan_apps-{series}-{data}.pth"
 PIP_JOB_PREFIX = "pip-"
 PIP_LOG = "pip.log"
 PIP_EXIT = "exit"
@@ -661,23 +666,146 @@ def provided(target):
     return sorted(names)
 
 
-def parse_python(lines, lock):
-    """[(name, version, line)] of the catalog's lines."""
-    return parse_lock(lines) if lock else parse_pins(lines)
+def _normal(name):
+    """A package's name as pip compares it (PEP 503)."""
+    return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def lock_key(parsed, lock):
+def union_lock(label, parsed, others):
+    """One lock of the app's packages (`parsed`, from `parse_lock`) and
+    those of the other apps on this server. `others`: [(app, parsed,
+    firm)] in the order they count. A package pinned at another version
+    than the app's: refused for the app when the other is `firm` (installed
+    on this server); a queued one is left out (it is refused at its turn).
+    Two apps at one version share it, their hashes together. Returns
+    [(name, version, line)] by name."""
+    packages = {}  # normal name: [name, version, extras, hashes, app]
+
+    def add(app, items):
+        for name, version, line in items:
+            match = LOCK_RE.match(line)
+            extras = match.group(2)[1:-1].split(",") if match.group(2) else []
+            entry = packages.setdefault(_normal(name), [name, version, set(), [], app])
+            entry[2].update(extra for extra in extras if extra)
+            entry[3].extend(h for h in HASH_RE.findall(line) if h not in entry[3])
+
+    add(None, parsed)
+    for app, items, firm in others:
+        clash = next(
+            (
+                (name, version, packages[_normal(name)])
+                for name, version, _line in items
+                if _normal(name) in packages and packages[_normal(name)][1] != version
+            ),
+            None,
+        )
+        if not clash:
+            add(app, items)
+            continue
+        name, version, entry = clash
+        if firm and entry[4] is None:
+            raise SelfInstallError(
+                f"{label} needs {entry[0]}=={entry[1]}, and {app}, installed on this server, "
+                f"needs {name}=={version}. The apps of one server share one set of Python "
+                f"packages, so {label} cannot be installed next to {app}."
+            )
+        _logger.warning(
+            "[Apps] the Python packages of %s are left out of the set: %s==%s clashes with %s==%s of %s.",
+            app,
+            name,
+            version,
+            entry[0],
+            entry[1],
+            entry[4] or label,
+        )
+    result = []
+    for _key, (name, version, extras, hashes, _app) in sorted(packages.items()):
+        line = name + (f"[{','.join(sorted(extras))}]" if extras else "")
+        line += f"=={version}" + "".join(f" --hash=sha256:{h}" for h in hashes)
+        result.append((name, version, line))
+    return result
+
+
+def lock_key(parsed):
     """A short name for exactly this set of packages: each set gets a folder
     of its own, so a new set never changes files a running Odoo uses."""
-    text = ("lock\n" if lock else "pins\n") + "\n".join(
-        sorted(line for _n, _v, line in parsed)
-    )
+    text = "lock\n" + "\n".join(sorted(line for _n, _v, line in parsed))
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def packages_dir(data_dir, series, key):
     """`<data_dir>/pan_apps_python/<series>/<key>`: one set of packages."""
     return os.path.join(python_dir(data_dir, series), key)
+
+
+# What the apps of each database need: `<python_dir>/wanted/<db>.json`,
+# {"database": name, "apps": {module: [lock lines]}}. The set of a server
+# is the union of them all.
+WANTED_DIR = "wanted"
+DB_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$")
+
+
+def wanted_path(data_dir, series, dbname):
+    name = (
+        dbname
+        if DB_FILE_RE.match(dbname or "")
+        else "db-" + hashlib.sha256((dbname or "").encode()).hexdigest()[:16]
+    )
+    return os.path.join(python_dir(data_dir, series), WANTED_DIR, name + ".json")
+
+
+def read_wanted(data_dir, series):
+    """[(database, {app: [lock lines]})] of the databases of this server,
+    the one written last first."""
+    folder = os.path.join(python_dir(data_dir, series), WANTED_DIR)
+    try:
+        entries = os.listdir(folder)
+    except OSError:
+        return []
+    found = []
+    for entry in entries:
+        if not entry.endswith(".json"):
+            continue
+        path = os.path.join(folder, entry)
+        try:
+            with open(path) as handle:
+                value = json.load(handle)
+            when = os.path.getmtime(path)
+        except (OSError, ValueError):
+            continue
+        apps = value.get("apps") if isinstance(value, dict) else None
+        if not isinstance(apps, dict):
+            continue
+        apps = {
+            app: lines
+            for app, lines in apps.items()
+            if isinstance(app, str) and isinstance(lines, list)
+        }
+        found.append((when, str(value.get("database")), apps))
+    found.sort(key=lambda item: -item[0])
+    return [(database, apps) for _when, database, apps in found]
+
+
+def write_wanted(data_dir, series, dbname, apps):
+    """Write down what the apps of this database need (none: the file
+    goes)."""
+    path = wanted_path(data_dir, series, dbname)
+    if not apps:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(path)
+        return path
+    value = {"database": dbname, "apps": {app: list(apps[app]) for app in sorted(apps)}}
+    try:
+        with open(path) as handle:
+            if json.load(handle) == value:
+                return path
+    except (OSError, ValueError):
+        pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as handle:
+        json.dump(value, handle)
+    os.replace(path + ".tmp", path)
+    return path
 
 
 def packages_installed(folder):
@@ -721,28 +849,201 @@ def user_site():
         return None, f"Python has no user site-packages here ({error})"
 
 
-def pth_path(site_dir, series):
-    return os.path.join(site_dir, PTH_NAME.format(series=series))
+# The module the `.pth` lines import, written next to them in the user's
+# site-packages. Standalone (Python's start, before anything else) and it
+# never raises. `applies` is also what `pth_applies` runs in Odoo.
+PTH_HELPER = '''\
+"""Written by the Odoo module pan_apps. Its .pth files in this folder call
+`activate`: the Python packages of the apps pan_apps installed go first on
+sys.path, in an Odoo server whose data_dir is the one they belong to, and in
+no other process."""
+
+import configparser
+import os
+import sys
+
+SCRIPTS = ("odoo", "odoo-bin")
 
 
-def pth_line(folder):
+def _command(argv):
+    """(what Python runs: a script, "-m <module>" or "-c", its arguments)."""
+    index = 1
+    while index < len(argv):
+        arg = argv[index]
+        if arg == "-m":
+            module = argv[index + 1] if index + 1 < len(argv) else ""
+            return "-m " + module, argv[index + 2 :]
+        if arg == "-c":
+            return "-c", []
+        if arg in ("-W", "-X", "--check-hash-based-pycs"):
+            index += 2
+        elif arg.startswith("-") and arg != "-":
+            index += 1
+        else:
+            return arg, argv[index + 1 :]
+    return "", []
+
+
+def _argv():
+    return list(getattr(sys, "orig_argv", None) or [sys.executable, *sys.argv])
+
+
+def is_odoo(argv):
+    """The process is Odoo: `odoo`, `odoo-bin` or `python -m odoo` (whose
+    own processes, gevent, run odoo/__main__.py)."""
+    command, _args = _command(argv)
+    if command.startswith("-m "):
+        return command[3:] == "odoo"
+    path = command.replace(os.sep, "/")
+    return os.path.basename(path) in SCRIPTS or path.endswith("odoo/__main__.py")
+
+
+def _option(args, short, long):
+    """The value of the last `-x V`, `-xV`, `--long V` or `--long=V`."""
+    value = None
+    for index, arg in enumerate(args):
+        if arg in (short, long):
+            if index + 1 < len(args):
+                value = args[index + 1]
+        elif arg.startswith(long + "="):
+            value = arg[len(long) + 1 :]
+        elif arg.startswith(short) and not arg.startswith("--") and len(arg) > 2:
+            value = arg[2:]
+    return value
+
+
+def data_dir(argv, environ):
+    """The data_dir Odoo started with this command line uses, as Odoo finds
+    it, or None when it cannot be told."""
+    _command_, args = _command(argv)
+    value = _option(args, "-D", "--data-dir")
+    if value is None:
+        config = (
+            _option(args, "-c", "--config")
+            or environ.get("ODOO_RC")
+            or environ.get("OPENERP_SERVER")
+        )
+        if not config:
+            for name in ("~/.odoorc", "~/.openerp_serverrc"):
+                if os.path.isfile(os.path.expanduser(name)):
+                    config = name
+                    break
+        config = config and os.path.expanduser(config)
+        if config and os.path.exists(config):
+            parser = configparser.RawConfigParser()
+            try:
+                with open(config) as handle:
+                    parser.read_file(handle)
+            except (OSError, ValueError, configparser.Error):
+                return None
+            if parser.has_option("options", "data_dir"):
+                value = parser.get("options", "data_dir").strip()
+                if not value or value in ("False", "None"):
+                    return None
+    if value is None:
+        if os.path.isdir(os.path.expanduser("~")):
+            share = environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+            value = os.path.join(share, "Odoo")
+        else:
+            value = "/var/lib/Odoo"
+    return os.path.realpath(os.path.expanduser(value))
+
+
+def applies(folder_data_dir, argv=None, environ=None):
+    """This process is an Odoo server of that data_dir (or of a data_dir
+    that cannot be told)."""
+    argv = _argv() if argv is None else argv
+    environ = os.environ if environ is None else environ
+    if not is_odoo(argv):
+        return False
+    found = data_dir(argv, environ)
+    return found is None or found == os.path.realpath(folder_data_dir)
+
+
+def activate(folder, folder_data_dir):
+    try:
+        if os.path.isdir(folder) and folder not in sys.path and applies(folder_data_dir):
+            sys.path.insert(0, folder)
+    except Exception:
+        pass
+'''
+PTH_MODULE = "pan_apps_pth"
+
+
+def pth_helper():
+    """`PTH_HELPER` as a namespace, for this process."""
+    namespace = {"__name__": PTH_MODULE}
+    exec(compile(PTH_HELPER, PTH_MODULE + ".py", "exec"), namespace)  # noqa: S102 - our own constant
+    return namespace
+
+
+def pth_applies(data_dir):
+    """The `.pth` of this data_dir would put its folder on sys.path in this
+    process, once restarted the same way."""
+    try:
+        return bool(pth_helper()["applies"](data_dir))
+    except Exception:  # noqa: BLE001 - it would not act either
+        return False
+
+
+def pth_path(site_dir, series, data_dir):
+    """`pan_apps-<series>-<hash of the data_dir>.pth`: one per data_dir."""
+    digest = hashlib.sha256(os.path.realpath(data_dir).encode()).hexdigest()[:12]
+    return os.path.join(site_dir, PTH_NAME.format(series=series, data=digest))
+
+
+def pth_line(folder, data_dir):
     """One line Python's site module runs at start (a `.pth` line that
-    starts with `import`): the folder first on sys.path, when it is there."""
-    return (
-        f"import os, sys; p = {folder!r}; "
-        "os.path.isdir(p) and p not in sys.path and sys.path.insert(0, p)\n"
+    starts with `import`): `activate` of the helper, which never raises,
+    inside a try for a helper that is gone."""
+    code = (
+        f"try:\n from {PTH_MODULE} import activate\n"
+        f" activate({folder!r}, {os.path.realpath(data_dir)!r})\n"
+        "except Exception:\n pass\n"
     )
+    return f"import sys; exec({code!r})\n"
 
 
-def write_pth(site_dir, series, folder):
-    """The `.pth` that makes `folder` active at Odoo's next start."""
+def pth_folder(site_dir, series, data_dir):
+    """The package folder the `.pth` of this data_dir names, or None."""
+    try:
+        with open(pth_path(site_dir, series, data_dir)) as handle:
+            outer = ast.parse(handle.read())
+        code = outer.body[1].value.args[0].value
+        for node in ast.walk(ast.parse(code)):
+            if (
+                isinstance(node, ast.Call)
+                and getattr(node.func, "id", "") == "activate"
+            ):
+                return node.args[0].value
+    except (OSError, SyntaxError, ValueError, AttributeError, IndexError):
+        pass
+    return None
+
+
+def _write(path, text):
+    temporary = path + ".tmp"
+    with open(temporary, "w") as handle:
+        handle.write(text)
+    os.replace(temporary, path)
+
+
+def write_pth(site_dir, series, data_dir, folder):
+    """The `.pth` that makes `folder` active at the next start of the Odoo
+    of this data_dir, and the helper it imports."""
     try:
         os.makedirs(site_dir, exist_ok=True)
-        target = pth_path(site_dir, series)
-        temporary = target + ".tmp"
-        with open(temporary, "w") as handle:
-            handle.write(pth_line(folder))
-        os.replace(temporary, target)
+        helper = os.path.join(site_dir, PTH_MODULE + ".py")
+        try:
+            with open(helper) as handle:
+                current = handle.read()
+        except OSError:
+            current = None
+        if current != PTH_HELPER:
+            _write(helper, PTH_HELPER)
+        target = pth_path(site_dir, series, data_dir)
+        _write(target, pth_line(folder, data_dir))
+        _remove_legacy_pth(site_dir, series, data_dir)
     except OSError as error:
         raise SelfInstallError(
             f"Odoo cannot write {site_dir}, where Python finds what to load at start: {error}"
@@ -750,9 +1051,64 @@ def write_pth(site_dir, series, folder):
     return target
 
 
+def _remove_legacy_pth(site_dir, series, data_dir):
+    """The one `.pth` per series an earlier pan_apps wrote, when it names a
+    folder of this data_dir."""
+    legacy = os.path.join(site_dir, f"pan_apps-{series}.pth")
+    try:
+        with open(legacy) as handle:
+            if python_dir(data_dir, series) in handle.read():
+                os.remove(legacy)
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def remove_pth(site_dir, series, data_dir):
+    """Take the `.pth` of this data_dir away (and the helper, once no `.pth`
+    of ours is left). True when there was one."""
+    removed = _remove_legacy_pth(site_dir, series, data_dir)
+    try:
+        os.remove(pth_path(site_dir, series, data_dir))
+        removed = True
+    except OSError:
+        pass
+    try:
+        left = [
+            name
+            for name in os.listdir(site_dir)
+            if name.startswith("pan_apps-") and name.endswith(".pth")
+        ]
+    except OSError:
+        left = True
+    if not left:
+        with contextlib.suppress(OSError):
+            os.remove(os.path.join(site_dir, PTH_MODULE + ".py"))
+    return removed
+
+
+def referenced_sets(data_dir, series, site_dir=None, path=None):
+    """The keys of the package sets still in use: on this process's
+    sys.path, and the one the `.pth` names for the next start."""
+    root = os.path.realpath(python_dir(data_dir, series))
+    folders = list(sys.path if path is None else path)
+    if site_dir:
+        folders.append(pth_folder(site_dir, series, data_dir))
+    keys = set()
+    for folder in folders:
+        if not folder:
+            continue
+        real = os.path.realpath(folder)
+        if os.path.dirname(real) == root and KEY_RE.match(os.path.basename(real)):
+            keys.add(os.path.basename(real))
+    return keys
+
+
 def remove_other_sets(data_dir, series, keep):
-    """Package sets of this series other than `keep`: no process uses them
-    once Odoo restarted with `keep`."""
+    """Package sets of this series other than those in `keep` (see
+    `referenced_sets`): no process uses them."""
+    keep = set(keep)
     root = python_dir(data_dir, series)
     try:
         entries = os.listdir(root)
@@ -761,7 +1117,7 @@ def remove_other_sets(data_dir, series, keep):
     removed = []
     for entry in entries:
         name = entry[: -len(NEW_SUFFIX)] if entry.endswith(NEW_SUFFIX) else entry
-        if KEY_RE.match(name) and entry != keep:
+        if KEY_RE.match(name) and entry not in keep:
             shutil.rmtree(os.path.join(root, entry), ignore_errors=True)
             removed.append(entry)
     return sorted(removed)
@@ -771,12 +1127,11 @@ def pip_available():
     return importlib.util.find_spec("pip") is not None
 
 
-def pip_command(parsed, lock, target, requirements):
-    """pip, as given, into `target`. Wheels only. With `lock` the lines are
-    a full lock with hashes: pip installs exactly them (`--no-deps
-    --require-hashes`, from the requirements file). `-I`: pip does not see
-    the Odoo user's site-packages, so not our own folders either."""
-    command = [
+def pip_command(target, requirements):
+    """pip into `target`, exactly the lock in the requirements file:
+    `--no-deps --require-hashes`, wheels only. `-I`: pip does not see the
+    Odoo user's site-packages, so not our own folders either."""
+    return [
         sys.executable,
         "-I",
         "-m",
@@ -787,22 +1142,19 @@ def pip_command(parsed, lock, target, requirements):
         "--upgrade",
         "--target",
         target,
-        "--upgrade-strategy",
-        "only-if-needed",
         "--only-binary=:all:",
+        "--no-deps",
+        "--require-hashes",
+        "-r",
+        requirements,
     ]
-    if lock:
-        command += ["--no-deps", "--require-hashes", "-r", requirements]
-    else:
-        command += [req for _n, _v, req in parsed]
-    return command
 
 
 def pip_job(staging, key):
     return os.path.join(staging, PIP_JOB_PREFIX + key)
 
 
-def start_pip(parsed, lock, job, popen=None):
+def start_pip(parsed, job, popen=None):
     """pip in a process of its own, detached from Odoo's: no time limit of
     Odoo's stops it half way. Its output goes to `<job>/pip.log`, its exit
     code to `<job>/exit` when it is done (see `pip_status`)."""
@@ -812,7 +1164,7 @@ def start_pip(parsed, lock, job, popen=None):
     with open(requirements, "w") as handle:
         handle.write("".join(line + "\n" for _n, _v, line in parsed))
     target = os.path.join(job, PIP_TARGET)
-    command = pip_command(parsed, lock, target, requirements)
+    command = pip_command(target, requirements)
     popen = popen or subprocess.Popen
     try:
         process = popen(

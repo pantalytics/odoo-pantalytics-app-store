@@ -46,21 +46,33 @@ downloaded and installed by the daily sync. With it off, the app shows
 Update.
 
 **Python packages for AI Pro.** AI Pro needs Python packages Odoo does not
-ship. `pan_apps` installs the versions our catalog pins with pip, in a
+ship. `pan_apps` installs exactly the versions of the full lock our catalog
+sends (every package and dependency pinned, with hashes) with pip, in a
 process of its own, into a folder of its own,
-`<data_dir>/pan_apps_python/<version>/<set>`. The pinned versions replace
-some of Odoo's own (AI Pro needs a newer `cryptography` and `pyOpenSSL`),
-so they must be loaded before Odoo starts importing: `pan_apps` adds a
-`.pth` file to the site-packages of the user Odoo runs as (in the official
-Docker image `/var/lib/odoo/.local/lib/python3.12/site-packages`, on the
-data volume), which puts the folder first on Python's path when Python
-starts. AI Pro's card then says **Restart Odoo to finish installing AI
+`<data_dir>/pan_apps_python/<version>/<set>`. An app whose packages are not
+such a lock is not installed. The apps of one server share one set: the
+union of what every app with packages needs, across the databases of that
+`data_dir`; an app that needs a package at another version than an app
+already installed is refused, and its card names the package. The pinned
+versions replace some of Odoo's own (AI Pro needs a newer `cryptography`
+and `pyOpenSSL`), so they must be loaded before Odoo starts importing:
+`pan_apps` adds a `.pth` file, `pan_apps-<version>-<data_dir hash>.pth`,
+and a small helper, `pan_apps_pth.py`, to the site-packages of the user
+Odoo runs as (in the official Docker image
+`/var/lib/odoo/.local/lib/python3.12/site-packages`, on the data volume).
+When Python starts, they put the folder first on Python's path, but only
+in an Odoo (`odoo`, `odoo-bin` or `python -m odoo`) whose data_dir is that
+one (from `-D`, the config file of `-c`, `ODOO_RC` or `~/.odoorc`, or
+Odoo's default); other Odoo instances and scripts of the same user are left
+alone. AI Pro's card then says **Restart Odoo to finish installing AI
 Pro**; after the restart the install finishes by itself within a minute.
 A running Odoo never switches packages. This needs `pip` on the server;
-without it, or when pip fails, the card says why.
+without it, or when pip fails, the card says why. An Odoo that Pantalytics
+hosts later removes the `.pth` and the folders again; restart it.
 
 If Python does not read the user site-packages for Odoo (Odoo runs as
-root, in a virtualenv, or with `PYTHONNOUSERSITE` set), the card names the
+root, in a virtualenv, or with `PYTHONNOUSERSITE` set), or Odoo starts in a
+way the `.pth` does not recognize, the card names the
 folder: set `PYTHONPATH=<that folder>` for Odoo, restart it and press
 Activate again.
 
