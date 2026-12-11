@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Apps outside developer mode: Odoo's apps and the store's, no noise."""
 
+from unittest.mock import patch
+
+from lxml import etree
+
 from odoo.tests import TransactionCase, tagged
 
 
@@ -43,6 +47,44 @@ class TestCuratedApps(TransactionCase):
         self.assertEqual(
             self._shown({"pan_apps_store": 1}), {"pan_t_app", "pan_t_ours"}
         )
+
+    def test_the_apps_filter_keeps_our_apps(self):
+        """Apps opens with its "Apps" filter on. One of ours whose code is
+        here reads as no application in its manifest; it stays in Apps."""
+        Module = self.env["ir.module.module"].with_context(pan_apps_store=1)
+        rows = Module.web_search_read(
+            [("name", "in", list(self.names)), ("application", "=", True)],
+            {"name": {}},
+        )["records"]
+        self.assertEqual({row["name"] for row in rows}, {"pan_t_app", "pan_t_ours"})
+
+    def test_pantalytics_apps_is_the_first_choice_under_apps(self):
+        field = self.env["ir.module.module"]._fields["module_type"]
+        choices = field._description_selection(self.env)
+        self.assertEqual(choices[0], ("pantalytics", "Pantalytics Apps"))
+        self.assertIn("official", dict(choices))
+
+    def test_industries_goes_to_odoos_store_untouched(self):
+        """Industries sends Apps' domain to apps.odoo.com as JSON."""
+        Module = self.env["ir.module.module"].with_context(pan_apps_store=1)
+        domain = [("module_type", "=", "industries"), ("application", "=", True)]
+        seen = []
+
+        def from_apps(self, fields, module_type, module_name, domain=None, **kw):
+            seen.append(domain)
+            return []
+
+        with patch.object(type(Module), "_get_modules_from_apps", from_apps):
+            Module.web_search_read(domain, {"name": {}})
+        self.assertEqual(seen, [domain])
+
+    def test_our_cards_install_with_odoos_install_button(self):
+        arch = self.env["ir.module.module"].get_view(view_type="kanban")["arch"]
+        tree = etree.fromstring(arch)
+        install = tree.xpath("//button[@name='button_immediate_install']")[0]
+        self.assertIn("'pantalytics'", install.get("invisible"))
+        for button in tree.xpath("//button[@name='button_immediate_install_app']"):
+            self.assertIn("'pantalytics'", button.get("invisible"))
 
     def test_other_screens_see_every_module(self):
         self.assertEqual(self._shown({}), self.names)

@@ -49,6 +49,10 @@ INSTALL_AFTER_CONNECT_PARAM = "pan_apps.install_after_connect"
 COPY_MESSAGE = "This database is a copy. Install apps on the production database."
 
 
+def _is_url(icon):
+    return (icon or "").startswith(("https://", "http://"))
+
+
 def code_here(name):
     return bool(Manifest.for_addon(name, display_warning=False))
 
@@ -61,6 +65,11 @@ class IrModuleModule(models.Model):
     pan_store_error = fields.Char(readonly=True, copy=False)
     pan_update_available = fields.Boolean(readonly=True, copy=False)
     pan_updating = fields.Boolean(readonly=True, copy=False)
+    # Apps' side panel lists these under APPS; ours come first.
+    module_type = fields.Selection(
+        selection_add=[("pantalytics", "Pantalytics Apps"), ("official",)],
+        ondelete={"pantalytics": "set default"},
+    )
 
     # ---- the store -----------------------------------------------------
 
@@ -123,6 +132,7 @@ class IrModuleModule(models.Model):
                 installed = record.state in ("installed", "to upgrade")
                 state = "installed" if installed else "available"
             vals = {
+                "module_type": "pantalytics",
                 "pan_store_key": key,
                 "pan_store_state": state,
                 "pan_store_error": (app.get("error") or "")[:500] or False,
@@ -145,8 +155,33 @@ class IrModuleModule(models.Model):
             if record.state == "uninstalled" and not code_here(record.name):
                 record.unlink()
             else:
-                record.write({"pan_store_key": False, "pan_store_state": False})
+                record.write(
+                    {
+                        "pan_store_key": False,
+                        "pan_store_state": False,
+                        "module_type": "official",
+                    }
+                )
         self._pan_apply_listings(answer.get("listings"))
+
+    pan_icon_url = fields.Boolean(compute="_compute_pan_icon_url")
+
+    @api.depends("icon")
+    def _compute_pan_icon_url(self):
+        for module in self:
+            module.pan_icon_url = _is_url(module.icon)
+
+    @api.depends("icon")
+    def _get_icon_image(self):
+        """Our apps' icons are the platform's URLs, which Odoo's own compute
+        reads as a file on disk and fails on. Apps and the app's page show
+        them by URL (`icon`, see `pan_icon_url`)."""
+        web = self.filtered(
+            lambda m: (m.icon or "").startswith(("https://", "http://"))
+        )
+        web.icon_image = False
+        web.icon_flag = False
+        return super(IrModuleModule, self - web)._get_icon_image()
 
     @api.model
     def _pan_shown(self, app):
