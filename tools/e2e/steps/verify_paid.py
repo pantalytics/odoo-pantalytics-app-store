@@ -1,0 +1,6 @@
+record = module(MAIL)
+check(record.state == "uninstalled", f"{MAIL} was not installed (state {record.state})")
+check(not (DATA_ADDONS / MAIL).exists(), f"no code of {MAIL} was downloaded")
+link = env["pan.apps.link"].current()
+check(link and link.status == "pending", "a connection is pending")
+done("verify_paid")
