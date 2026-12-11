@@ -169,17 +169,16 @@ if Path("/e2e-archives").is_dir():
 
 
 def python_folder():
-    """The folder of the apps' Python packages the .pth names, or None."""
+    """The folder of the apps' Python packages the .pth of this data_dir
+    names, or None."""
     import site
 
-    pth = Path(site.getusersitepackages()) / f"pan_apps-{SERIES}.pth"
-    if not pth.exists():
-        return None
-    line = pth.read_text()
-    start = line.index("p = ") + 4
-    import ast
+    from odoo.addons.pan_apps.models import self_install
 
-    return Path(ast.literal_eval(line[start : line.index(";", start)]))
+    folder = self_install.pth_folder(
+        site.getusersitepackages(), SERIES, config["data_dir"]
+    )
+    return Path(folder) if folder else None
 
 
 def loaded_from(name, folder):

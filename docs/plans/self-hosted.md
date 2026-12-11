@@ -76,7 +76,18 @@ fails on a module it cannot find.
 hashed lock of them; `pan_apps` installs exactly it with `pip install
 --target <folder> --no-deps --only-binary=:all: --require-hashes -r
 <lock>`, where the folder is one per lock,
-`<data_dir>/pan_apps_python/<series>/<16 hex of the lock's sha256>`. pip
+`<data_dir>/pan_apps_python/<series>/<16 hex of the lock's sha256>`.
+Only a full lock is installed (`python_lock: true`): pip `--target` puts
+everything it installs first on sys.path, so an unpinned dependency would
+override Odoo's own. An app whose packages are not a lock is refused on
+its card. One set serves every app of the server: the lock is the union
+of the locks of every app with packages installed or queued on that data
+dir, across its databases (each database writes down what its apps need
+in `<data_dir>/pan_apps_python/<series>/wanted/<database>.json`; an
+installed app keeps the lines it was installed with). Two apps that pin
+the same package at one version share it; at different versions the app
+being installed or updated is refused, its card naming the package and
+the other app. pip
 runs detached from Odoo (`Popen`, a new session, its output in a log and
 its exit code in a marker file in the staging folder), so no time limit of
 a cron worker stops it; the next cron runs read the marker. The lock
@@ -88,20 +99,40 @@ the objects they imported, so a running process never switches: the
 folder is made active from the interpreter's start, before Odoo imports
 anything, by a `.pth` file in the Odoo user's site-packages
 (`site.getusersitepackages()`, in Docker
-`/var/lib/odoo/.local/lib/python3.12/site-packages`, on the data volume)
-holding one line, `import os, sys; p = '<folder>'; os.path.isdir(p) and p
-not in sys.path and sys.path.insert(0, p)`. The whole process, Odoo
-included, then uses the locked versions. After pip the card says "Restart
+`/var/lib/odoo/.local/lib/python3.12/site-packages`, on the data volume).
+Every Python process of that OS user reads that folder, other Odoo
+instances and scripts included, so the `.pth` is one per data_dir,
+`pan_apps-<series>-<12 hex of the sha256 of the data_dir's real path>.pth`,
+and its one line imports a small helper written next to it
+(`pan_apps_pth.py`) inside a `try`, so it never fails Python's start. The
+helper puts the folder first on `sys.path` only when (1) the folder
+exists, (2) the process is an Odoo: its script is `odoo` or `odoo-bin`
+(or `odoo/__main__.py`), or it runs `python -m odoo`, and (3) the data_dir
+that Odoo will use is the one the `.pth` is for: `-D`/`--data-dir` on the
+command line, else `data_dir` in the config file (`-c`/`--config`, else
+`ODOO_RC`, else `~/.odoorc` or `~/.openerp_serverrc`), else Odoo's default
+(`$XDG_DATA_HOME/Odoo`, `~/.local/share/Odoo`), compared by real path. A
+data_dir that cannot be told (an unreadable config file, an empty
+`data_dir`) counts as a match: a single instance per user is the common
+case. The Odoo that writes the `.pth` runs the same check on its own
+command line first; when the line would not act after a restart (Odoo
+started some other way, through a wrapper named otherwise), the card asks
+for `PYTHONPATH=<folder>` instead of a restart that would change nothing.
+The whole Odoo process then uses the locked versions. After pip the card says "Restart
 Odoo to finish installing AI Pro: its Python packages load at start." and
 the app stays Installing; every later cron run checks whether the folder
 is active in its own process (on sys.path, every module of it imported
 from it) and then installs the app. A new lock goes to a new folder and
-the `.pth` names it; the old folder is removed once Odoo runs on the new
-one. Where Python does not read the user site-packages (Odoo runs as root,
+the `.pth` names it; a folder is removed once no set in use refers to it
+(this process's `sys.path` or the `.pth`), after Odoo runs on the new one.
+An Odoo that moves to the hosted path removes its `.pth` (and the helper,
+once no `.pth` of ours is left) and its sets, the one the running process
+uses after the next restart: they would come before the packages the
+provider installs. It keeps them while another database of the server
+still has apps with packages of its own. Where Python does not read the user site-packages (Odoo runs as root,
 in a virtualenv, or with `PYTHONNOUSERSITE`), the card says to set
 `PYTHONPATH=<folder>` for Odoo and restart. It refuses, with pip's last
-error lines on the card, when pip is not there or fails. One lock per
-series: a second app with packages of its own would replace the first's.
+error lines on the card, when pip is not there or fails.
 
 **Counting.** An anonymous ping on install and update: a random id for
 this database, the app and the version. No personal data, and an off
@@ -200,8 +231,9 @@ The public catalog (`GET /api/v1/apps/catalog`) and the state answer
   `name==version --hash=sha256:<hex>` line per package (`{}` for most
   apps; a series not in it installs nothing). `python_lock: true` says the
   lines are the full lock: pip installs exactly them (`--no-deps
-  --require-hashes`). A flat list of `name==version` pins without
-  `python_lock` is still taken, with dependencies.
+  --require-hashes`). Without `python_lock` (a flat list of
+  `name==version` pins) the app is refused on a self-hosted Odoo: pip
+  would put unpinned dependencies first on `sys.path`.
 - `paid`: true when the app needs a plan (Mail Pro, AI Pro, Self
   Learning). Paid apps connect first, then install the same way.
 
@@ -218,7 +250,10 @@ rate-limited per id, stores counts only.
 On this Odoo: the code goes to `<addons_data_dir>/<module>` (one folder per
 module), the installed commit in `<module>/.pan_commit`; Python packages to
 `<data_dir>/pan_apps_python/<series>/<lock key>`, put first on `sys.path`
-at Python's start by `<user site-packages>/pan_apps-<series>.pth`. Where a module came from is in `<module>/.pan_source` (repository,
+at Python's start, in the Odoo of that data_dir only, by
+`<user site-packages>/pan_apps-<series>-<data_dir hash>.pth` and its helper
+`pan_apps_pth.py`; what each database's apps need in
+`<data_dir>/pan_apps_python/<series>/wanted/<database>.json`. Where a module came from is in `<module>/.pan_source` (repository,
 series, the app that placed it). Odoo.sh is known by the `ODOO_STAGE`
 environment variable (dev, staging or production, per the Odoo community
 forum; Odoo's documentation does not list it) or by its layout,

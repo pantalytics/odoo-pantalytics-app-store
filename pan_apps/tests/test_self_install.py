@@ -421,7 +421,7 @@ class TestSelfInstall(PanAppsCase):
         with self.assertRaisesRegex(self_install.SelfInstallError, "missing_mod"):
             self_install.closure("app", found, lambda name: name == "base")
 
-    def test_only_github_repositories_and_pinned_packages(self):
+    def test_only_github_repositories(self):
         for url in (
             "https://example.com/a/b",
             "http://github.com/a/b",
@@ -429,13 +429,6 @@ class TestSelfInstall(PanAppsCase):
         ):
             with self.assertRaises(self_install.SelfInstallError):
                 self_install.parse_repo(url)
-        for pin in ("markdown2", "markdown2>=2", "--index-url=x", "a==1; rm"):
-            with self.assertRaises(self_install.SelfInstallError):
-                self_install.parse_pins([pin])
-        self.assertEqual(
-            self_install.parse_pins(["pydantic-ai-slim[openai]==1.0.2"]),
-            [("pydantic-ai-slim", "1.0.2", "pydantic-ai-slim[openai]==1.0.2")],
-        )
 
     def test_odoo_sh_explains_the_submodule(self):
         record = self._catalog()
@@ -1201,19 +1194,27 @@ class TestSelfInstall(PanAppsCase):
         python = {SERIES: lines} if lock else lines
         self.platform.apps = [_app(source=source(python=python, python_lock=lock))]
         record = self._catalog()
-        parsed = self_install.parse_python(lines, lock)
-        key = self_install.lock_key(parsed, lock)
+        if not lock:
+            return record, None
+        key = self_install.lock_key(self_install.parse_lock(lines))
         return record, self_install.packages_dir(self.root, SERIES, key)
 
     def _site(self):
         site_dir = os.path.join(self.root, "home", ".local", "site-packages")
-        patcher = patch.object(self_install, "user_site", return_value=(site_dir, None))
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        patcher = patch.object(self_install, "pip_available", return_value=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name, value in (
+            ("user_site", (site_dir, None)),
+            ("pip_available", True),
+            # this test process is Odoo, but with another data_dir
+            ("pth_applies", True),
+        ):
+            patcher = patch.object(self_install, name, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         return site_dir
+
+    def _wanted(self, database, apps):
+        """What the apps of another database of this server need."""
+        self_install.write_wanted(self.root, SERIES, database, apps)
 
     def test_python_packages_install_in_steps_and_wait_for_a_restart(self):
         site_dir = self._site()
@@ -1232,9 +1233,19 @@ class TestSelfInstall(PanAppsCase):
             self.Module._cron_sync()
             self.assertTrue(self_install.packages_installed(folder))
             self.assertTrue(os.path.isdir(os.path.join(folder, "pan_fake_pkg_test")))
-            pth = self_install.pth_path(site_dir, SERIES)
+            pth = self_install.pth_path(site_dir, SERIES, self.root)
             with open(pth) as handle:
-                self.assertEqual(handle.read(), self_install.pth_line(folder))
+                self.assertEqual(
+                    handle.read(), self_install.pth_line(folder, self.root)
+                )
+            self.assertEqual(
+                self_install.pth_folder(site_dir, SERIES, self.root), folder
+            )
+            # this database wrote down what its app needs
+            self.assertEqual(
+                self_install.read_wanted(self.root, SERIES),
+                [(self.env.cr.dbname, {"pan_style_pro_test": LOCK})],
+            )
             self.assertEqual(record.pan_store_state, "installing")
             self.assertEqual(
                 record.pan_store_error,
@@ -1284,17 +1295,21 @@ class TestSelfInstall(PanAppsCase):
         self.assertNotIn(LOCK[0], command)  # the lines go in the file, not argv
         self.assertEqual(requirements, "".join(line + "\n" for line in LOCK))
 
-    def test_pins_without_a_lock_go_to_pip_as_given(self):
+    def test_packages_that_are_not_a_lock_are_refused(self):
         self._site()
         pins = ["pydantic-ai-slim[openai,mcp]==2.31.1", "markdown2==2.5.4"]
-        record, _folder = self._python_app(pins, lock=False)
-        pip = FakePip()
-        with patch.object(self_install.subprocess, "Popen", pip):
-            self._activate(record)
-        ((_runner, command, _requirements, _kwargs),) = pip.runs
-        self.assertNotIn("--no-deps", command)
-        self.assertIn("only-if-needed", command)
-        self.assertEqual(command[-len(pins) :], pins)
+        for lines, lock in ((pins, False), ({SERIES: LOCK}, False)):
+            self.platform.apps = [_app(source=source(python=lines, python_lock=lock))]
+            record = self._catalog()
+            record.write({"pan_store_state": False, "pan_store_error": False})
+            pip = FakePip()
+            with patch.object(self_install.subprocess, "Popen", pip):
+                self._activate(record)
+            self.assertEqual(pip.runs, [])
+            self.assertEqual(self.github.urls, [])
+            self.assertEqual(record.pan_store_state, "failed")
+            self.assertIn("not a full lock", record.pan_store_error)
+            self.assertEqual(self.Module._pan_queued(), {})
 
     def test_pip_failing_is_on_the_card(self):
         self._site()
@@ -1313,7 +1328,7 @@ class TestSelfInstall(PanAppsCase):
         self.assertEqual(self.Module._pan_queued(), {})
 
     def test_no_pip_is_said_plainly(self):
-        record, _folder = self._python_app(["markdown2==2.5.3"], lock=False)
+        record, _folder = self._python_app()
         with patch.object(self_install, "pip_available", return_value=False):
             self._activate(record)
         self.assertEqual(record.pan_store_state, "failed")
@@ -1342,19 +1357,147 @@ class TestSelfInstall(PanAppsCase):
     def test_a_new_lock_gets_a_folder_of_its_own(self):
         site_dir = self._site()
         _record, folder = self._python_app()
+        # (the store is read once: the app keeps the first lock)
         _record, other = self._python_app(LOCK[:1])
         self.assertNotEqual(folder, other)
         self.assertEqual(os.path.dirname(folder), os.path.dirname(other))
-        for path in (folder, other, other + self_install.NEW_SUFFIX):
+        named = os.path.join(os.path.dirname(folder), "f" * 16)
+        for path in (folder, other, other + self_install.NEW_SUFFIX, named):
             os.makedirs(path)
         open(os.path.join(folder, self_install.LOCK_MARK), "w").close()  # noqa: SIM115
-        self_install.write_pth(site_dir, SERIES, folder)
-        # once Odoo runs on the new set, the others go
+        # a .pth names another set for the next start: it is still in use
+        self_install.write_pth(site_dir, SERIES, self.root, named)
+        # once Odoo runs on the new set, the sets nothing uses go
         with patch.object(self_install.sys, "path", [folder, *sys.path]):
             self.assertTrue(self._record()._pan_python_ready("install") is None)
         self.assertEqual(
-            os.listdir(os.path.dirname(folder)), [os.path.basename(folder)]
+            sorted(os.listdir(os.path.dirname(folder))),
+            sorted([os.path.basename(folder), os.path.basename(named), "wanted"]),
         )
+
+    def test_the_apps_of_a_server_share_one_set_of_packages(self):
+        self._site()
+        other_hash = "9" * 64
+        self._wanted(
+            "other_db",
+            {
+                "pan_other_app_test": [
+                    "requests==2.34.2 --hash=sha256:" + "4" * 64,
+                    "markdown2==2.5.4 --hash=sha256:" + other_hash,
+                ],
+                # its code is shared: this database's lines replace these
+                "pan_style_pro_test": ["markdown2==1.0 --hash=sha256:" + "5" * 64],
+            },
+        )
+        record, _folder = self._python_app()
+        pip = FakePip()
+        with patch.object(self_install.subprocess, "Popen", pip):
+            self._activate(record)
+        ((_runner, _command, requirements, _kwargs),) = pip.runs
+        self.assertEqual(
+            requirements.splitlines(),
+            [
+                f"markdown2==2.5.4 --hash=sha256:{'1' * 64} --hash=sha256:{other_hash}",
+                "requests==2.34.2 --hash=sha256:" + "4" * 64,
+                LOCK[1],
+            ],
+        )
+        self.assertIn("with pip", record.pan_store_error)
+        union = self_install.parse_lock(requirements.splitlines())
+        self.assertIn(
+            self_install.lock_key(union),
+            pip.runs[0][1][pip.runs[0][1].index("--target") + 1],
+        )
+        # each database writes down its own apps; the set is their union
+        self.assertEqual(
+            dict(self_install.read_wanted(self.root, SERIES))[self.env.cr.dbname],
+            {"pan_style_pro_test": LOCK},
+        )
+
+    def test_a_package_pinned_at_another_version_on_the_server_is_refused(self):
+        self._site()
+        self._wanted(
+            "other_db",
+            {"pan_other_app_test": ["markdown2==2.5.3 --hash=sha256:" + "4" * 64]},
+        )
+        record, folder = self._python_app()
+        pip = FakePip()
+        with patch.object(self_install.subprocess, "Popen", pip):
+            self._activate(record)
+        self.assertEqual(pip.runs, [])
+        self.assertEqual(self.github.urls, [])
+        self.assertEqual(record.pan_store_state, "failed")
+        self.assertIn("markdown2==2.5.4", record.pan_store_error)
+        self.assertIn("pan_other_app_test", record.pan_store_error)
+        self.assertIn("markdown2==2.5.3", record.pan_store_error)
+        self.assertFalse(os.path.exists(folder))
+        # nothing written down for the refused app
+        self.assertNotIn(
+            self.env.cr.dbname, dict(self_install.read_wanted(self.root, SERIES))
+        )
+        # a queued app that clashes is left out, not the app at hand
+        union = self_install.union_lock(
+            "Style Pro",
+            self_install.parse_lock(LOCK),
+            [
+                (
+                    "queued_test",
+                    self_install.parse_lock(
+                        ["markdown2==1.0 --hash=sha256:" + "6" * 64]
+                    ),
+                    False,
+                )
+            ],
+        )
+        self.assertEqual([line for _n, _v, line in union], LOCK)
+
+    def test_a_pth_that_would_not_act_in_this_odoo_asks_for_pythonpath(self):
+        site_dir = self._site()
+        record, folder = self._python_app()
+        with (
+            patch.object(self_install.subprocess, "Popen", FakePip()),
+            patch.object(self_install, "pth_applies", return_value=False),
+        ):
+            self._activate(record)
+            self.Module._cron_sync()
+        self.assertEqual(record.pan_store_state, "failed")
+        self.assertIn(f"PYTHONPATH={folder}", record.pan_store_error)
+        self.assertIn("python -m odoo", record.pan_store_error)
+        self.assertFalse(
+            os.path.exists(self_install.pth_path(site_dir, SERIES, self.root))
+        )
+
+    def test_a_hosted_odoo_removes_the_python_packages_it_installed(self):
+        site_dir = self._site()
+        root = self_install.python_dir(self.root, SERIES)
+        active, unused = (os.path.join(root, key) for key in ("a" * 16, "b" * 16))
+        for path in (active, unused):
+            os.makedirs(path)
+        self_install.write_pth(site_dir, SERIES, self.root, unused)
+        self._wanted(self.env.cr.dbname, {"pan_style_pro_test": LOCK})
+        # another database of this server still installs apps itself: kept
+        self._wanted("other_db", {"pan_other_app_test": LOCK[:1]})
+        self._connect()  # hosted: the platform says so
+        pth = self_install.pth_path(site_dir, SERIES, self.root)
+        self.assertTrue(os.path.exists(pth))
+        self.assertEqual(
+            [db for db, _apps in self_install.read_wanted(self.root, SERIES)],
+            ["other_db"],
+        )
+        self._wanted("other_db", {})
+        with (
+            patch.object(self_install.sys, "path", [active, *sys.path]),
+            self.assertLogs(ir_module_module_self._logger, "WARNING") as logs,
+        ):
+            self.Module._pan_sync()
+        self.assertFalse(os.path.exists(pth))
+        self.assertFalse(os.path.exists(os.path.join(site_dir, "pan_apps_pth.py")))
+        self.assertFalse(os.path.exists(unused))
+        self.assertTrue(os.path.exists(active))  # in use until the restart
+        self.assertIn("Restart Odoo", "\n".join(logs.output))
+        # after the restart, the rest goes
+        self.Module._pan_sync()
+        self.assertFalse(os.path.exists(active))
 
     def test_packages_are_active_only_from_the_start(self):
         folder = os.path.join(self.root, "python", "set")
@@ -1386,29 +1529,84 @@ class TestSelfInstall(PanAppsCase):
         # not on sys.path: not active
         self.assertFalse(self_install.packages_active(folder, [debian], ours))
 
-    def test_the_pth_line_puts_the_folder_first_when_python_starts(self):
+    def test_the_pth_puts_the_folder_first_in_the_odoo_of_its_data_dir(self):
         site_dir = os.path.join(self.root, "site")
-        folder = os.path.join(self.root, "pan_apps_python", SERIES, "0" * 16)
-        pth = self_install.write_pth(site_dir, SERIES, folder)
-        self.assertEqual(os.path.basename(pth), f"pan_apps-{SERIES}.pth")
+        data = os.path.join(self.root, "data")
+        folder = self_install.packages_dir(data, SERIES, "0" * 16)
+        pth = self_install.write_pth(site_dir, SERIES, data, folder)
+        digest = self_install.hashlib.sha256(data.encode()).hexdigest()[:12]
+        self.assertEqual(os.path.basename(pth), f"pan_apps-{SERIES}-{digest}.pth")
+        self.assertNotEqual(pth, self_install.pth_path(site_dir, SERIES, self.root))
+        home = os.path.join(self.root, "home")
+        os.makedirs(os.path.join(home, ".local", "share"))
+        bin_dir = os.path.join(self.root, "bin")
+        os.makedirs(bin_dir)
+        # Python runs the .pth lines of a folder site.addsitedir adds, as at
+        # start for the user site-packages.
         script = (
-            "import site, sys; site.addsitedir(sys.argv[1]); "
-            "print(sys.argv[2] in sys.path, sys.path[0] == sys.argv[2])"
+            "import os, site, sys; site.addsitedir(os.environ['PAN_TEST_SITE']); "
+            "print(os.environ['PAN_TEST_FOLDER'] in sys.path[:1])\n"
         )
+        for name in ("odoo", "odoo-bin", "other"):
+            with open(os.path.join(bin_dir, name), "w") as handle:
+                handle.write(script)
+        environ = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in ("ODOO_RC", "OPENERP_SERVER", "XDG_DATA_HOME")
+        }
+        environ.update(HOME=home, PAN_TEST_SITE=site_dir, PAN_TEST_FOLDER=folder)
 
-        def run():
+        def run(name, *args, **extra):
             result = subprocess.run(
-                [sys.executable, "-I", "-c", script, site_dir, folder],
+                [sys.executable, "-I", os.path.join(bin_dir, name), *args],
                 capture_output=True,
                 text=True,
                 check=True,
+                env={**environ, **extra},
             )
-            return result.stdout.strip()
+            self.assertEqual(result.stderr, "")
+            return result.stdout.strip() == "True"
 
         # a missing folder does nothing
-        self.assertEqual(run(), "False False")
+        self.assertFalse(run("odoo", "-D", data))
         os.makedirs(folder)
-        self.assertEqual(run(), "True True")
+        self.assertTrue(run("odoo", "-D", data))
+        self.assertTrue(run("odoo-bin", "--data-dir=" + data))
+        self.assertTrue(run("odoo", "shell", "-d", "db", "--data-dir", data))
+        # not Odoo, or an Odoo of another data_dir: nothing
+        self.assertFalse(run("other", "-D", data))
+        self.assertFalse(run("odoo", "-D", os.path.join(self.root, "elsewhere")))
+        # the data_dir of its config file
+        config = os.path.join(self.root, "odoo.conf")
+        with open(config, "w") as handle:
+            handle.write(f"[options]\ndata_dir = {data}\n")
+        self.assertTrue(run("odoo", "-c", config))
+        self.assertTrue(run("odoo", ODOO_RC=config))
+        self.assertFalse(run("odoo", "-c", config, "-D", self.root))
+        # Odoo's default, ~/.local/share/Odoo
+        self.assertFalse(run("odoo"))
+        os.symlink(data, os.path.join(home, ".local", "share", "Odoo"))
+        self.assertTrue(run("odoo"))
+        # a data_dir that cannot be told: the folder goes first
+        with open(config, "w") as handle:
+            handle.write("not a config file")
+        self.assertTrue(run("odoo", "-c", config, ODOO_RC=config))
+        # the helper gone: nothing, and no error
+        os.remove(os.path.join(site_dir, "pan_apps_pth.py"))
+        self.assertFalse(run("odoo", "-D", data))
+        helper = self_install.pth_helper()
+        for argv, odoo_process in (
+            (["python3", "-m", "odoo", "server"], True),
+            (["python3", "/srv/odoo/odoo/__main__.py", "gevent"], True),
+            (["/usr/bin/python3", "-X", "dev", "/usr/bin/odoo"], True),
+            (["python3", "-m", "pip", "install"], False),
+            (["python3", "-c", "odoo"], False),
+            (["python3"], False),
+        ):
+            self.assertEqual(helper["is_odoo"](argv), odoo_process, argv)
+        # this test process: Odoo, with another data_dir than the test's
+        self.assertFalse(self_install.pth_applies(data))
 
     def test_python_reads_the_user_site_packages_or_says_why_not(self):
         import site
