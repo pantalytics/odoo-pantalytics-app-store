@@ -8,3 +8,7 @@ ignore = ["E501"]
 
 [lint.isort]
 known-first-party = ["odoo"]
+
+[lint.per-file-ignores]
+# Run by `odoo shell` after steps/_prelude.py: `env` and the helpers are given.
+"tools/e2e/steps/*.py" = ["F821"]

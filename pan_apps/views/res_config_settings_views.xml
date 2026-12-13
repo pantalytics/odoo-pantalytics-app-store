@@ -12,8 +12,12 @@
                                  help="Pantalytics apps update to each new version on their own. Turn this off to update each app yourself from Apps.">
                             <field name="pan_apps_auto_update" readonly="pan_apps_copy"/>
                         </setting>
+                        <setting id="pan_apps_anonymous_usage" string="Anonymous usage"
+                                 help="Count installs and updates of Pantalytics apps, without saying who: a random number for this database, the app, its version and the Odoo version.">
+                            <field name="pan_apps_anonymous_usage"/>
+                        </setting>
                         <setting id="pan_apps_connection" string="Connection to Pantalytics"
-                                 help="Odoo installs Pantalytics apps through this connection to your Pantalytics workspace.">
+                                 help="Paid Pantalytics apps need this connection to your Pantalytics workspace for their plan. On an Odoo Pantalytics hosts, apps install through it; elsewhere free apps install without it.">
                             <field name="pan_apps_connected" invisible="1"/>
                             <field name="pan_apps_pending" invisible="1"/>
                             <field name="pan_apps_copy" invisible="1"/>
