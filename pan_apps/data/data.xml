@@ -1,21 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <record id="cron_heartbeat" model="ir.cron">
-        <field name="name">Pantalytics Apps: daily check</field>
-        <field name="model_id" ref="model_pan_apps_link"/>
-        <field name="state">code</field>
-        <field name="code">model._cron_heartbeat()</field>
-        <field name="interval_number">1</field>
-        <field name="interval_type">days</field>
-        <field name="active" eval="True"/>
-    </record>
-    <record id="cron_sync" model="ir.cron">
-        <field name="name">Pantalytics Apps: read the store</field>
-        <field name="model_id" ref="base.model_ir_module_module"/>
-        <field name="state">code</field>
-        <field name="code">model._cron_sync()</field>
-        <field name="interval_number">1</field>
-        <field name="interval_type">minutes</field>
-        <field name="active" eval="True"/>
-    </record>
+    <!-- noupdate: an upgrade must not write these rows. CloudPepper runs -u
+         next to the live crons, and writing a cron that just ran fails the
+         whole upgrade with "could not serialize access". -->
+    <data noupdate="1">
+        <record id="cron_heartbeat" model="ir.cron">
+            <field name="name">Pantalytics Apps: daily check</field>
+            <field name="model_id" ref="model_pan_apps_link"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_heartbeat()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="active" eval="True"/>
+        </record>
+        <record id="cron_sync" model="ir.cron">
+            <field name="name">Pantalytics Apps: read the store</field>
+            <field name="model_id" ref="base.model_ir_module_module"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_sync()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="active" eval="True"/>
+        </record>
+    </data>
 </odoo>

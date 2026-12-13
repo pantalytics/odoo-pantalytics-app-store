@@ -40,6 +40,10 @@ manifest.
 - A new stored field with a default on a table a cron writes: create the
   column in a pre-migrate (`ALTER TABLE t ADD COLUMN IF NOT EXISTS c <type>
   DEFAULT <value>`).
+- Crons live in `<data noupdate="1">`. CloudPepper runs `-u` next to the live
+  crons; an upgrade that rewrites a cron which just ran fails with "could not
+  serialize access", and CloudPepper restarts on the new code anyway. Change a
+  cron in a migration script, not in the XML.
 
 Full rule: vault `💻 Product/Odoo/Technical/Custom module conventies.md`.
 
