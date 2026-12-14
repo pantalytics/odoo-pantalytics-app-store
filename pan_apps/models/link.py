@@ -145,9 +145,7 @@ class PanAppsLink(models.Model):
         link = self.current() or self.sudo().create({})
         start = {
             "db_uuid": self._db_uuid(),
-            "odoo_url": self.env["ir.config_parameter"]
-            .sudo()
-            .get_str("web.base.url"),
+            "odoo_url": self.env["ir.config_parameter"].sudo().get_str("web.base.url"),
             "module_version": self._module_version(),
         }
         if self.sees_a_copy():
