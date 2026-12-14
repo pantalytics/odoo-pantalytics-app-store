@@ -10,6 +10,13 @@ On Odoo instances hosted by Pantalytics the server fetches the code and
 pairing with your Pantalytics account happens when the instance is built.
 It also runs on an Odoo you host yourself: see below.
 
+Apps > Find more apps searches the open store: OCA modules, apps from
+apps.odoo.com and Pantalytics apps for your Odoo version, each with its
+label (Pantalytics, Reviewed, OCA or Unreviewed), licence and price.
+Modules already on this Odoo are marked Installed. You can't install
+from that screen yet: install from the Pantalytics panel (your Odoo
+instance, Apps, Add app). It needs a connected Odoo.
+
 Apps > Ideas is where your workspace proposes features for the apps every
 Pantalytics customer shares, and spends its one vote a week. Each month
 the three ideas with the most votes are built. Only administrators see it.

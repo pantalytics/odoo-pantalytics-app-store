@@ -16,4 +16,14 @@
     <record id="base.theme_store" model="ir.ui.menu">
         <field name="groups_id" eval="[Command.link(ref('base.group_no_one'))]"/>
     </record>
+
+    <!-- Apps > Find more apps: search the open store, any module from any
+         source, for this Odoo's version (static/src/store_search). -->
+    <record id="action_pan_apps_store_search" model="ir.actions.client">
+        <field name="name">Find more apps</field>
+        <field name="tag">pan_apps.store_search</field>
+        <field name="path">find-apps</field>
+    </record>
+    <menuitem id="menu_pan_apps_store_search" name="Find more apps" parent="base.menu_apps"
+              action="action_pan_apps_store_search" sequence="6" groups="base.group_system"/>
 </odoo>
