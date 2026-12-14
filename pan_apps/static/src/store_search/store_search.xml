@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="pan_apps.StoreSearch">
+        <Layout className="'o_pan_store_search h-100 overflow-auto'" display="display">
+            <div class="container py-3">
+                <div class="input-group mb-2">
+                    <span class="input-group-text"><i class="fa fa-search" aria-hidden="true"/></span>
+                    <input type="search" class="form-control o_pan_store_query"
+                           placeholder="Search OCA, apps.odoo.com and Pantalytics apps"
+                           t-att-value="state.query" t-on-input="onInput" t-on-keydown="onKeydown"
+                           autofocus="autofocus"/>
+                    <span t-if="state.loading" class="input-group-text"><i class="fa fa-circle-o-notch fa-spin" aria-hidden="true"/></span>
+                </div>
+                <p class="text-muted small mb-3">
+                    You can't install from this screen yet. Install from the Pantalytics panel.
+                </p>
+                <div t-if="state.message" class="alert alert-warning o_pan_store_message" role="alert">
+                    <t t-esc="state.message"/>
+                    <button t-if="state.connect" type="button" class="btn btn-link p-0 ms-2 align-baseline" t-on-click="openSettings">Open Settings</button>
+                </div>
+                <p t-elif="state.searched and !state.results.length" class="text-muted o_pan_store_empty">
+                    No apps match your search.
+                </p>
+                <div class="list-group">
+                    <div t-foreach="state.results" t-as="app" t-key="app.module" class="list-group-item o_pan_store_result">
+                        <div class="d-flex flex-wrap align-items-baseline gap-2">
+                            <strong class="o_pan_store_name" t-esc="app.name"/>
+                            <code class="small" t-esc="app.module"/>
+                            <span t-if="app.label" t-attf-class="badge {{ labelClass(app.label) }}" t-esc="app.label"/>
+                            <span t-if="app.recommended" class="badge text-bg-light border">Recommended</span>
+                            <span t-if="app.installed" class="badge text-bg-success o_pan_store_installed"><i class="fa fa-check me-1" aria-hidden="true"/>Installed</span>
+                            <span class="ms-auto small text-muted">
+                                <t t-esc="app.price or 'Free'"/>
+                                <t t-if="app.license"> · <t t-esc="app.license"/></t>
+                                <t t-if="app.version"> · <t t-esc="app.version"/></t>
+                            </span>
+                        </div>
+                        <div t-if="app.summary" class="text-muted" t-esc="app.summary"/>
+                        <div class="small mt-1 d-flex flex-wrap gap-3">
+                            <span t-if="app.author">By <t t-esc="app.author"/></span>
+                            <span t-if="app.status">Status: <t t-esc="app.status"/></span>
+                            <a t-if="app.url" t-att-href="app.url" target="_blank" rel="noopener noreferrer">
+                                Its page<i class="fa fa-external-link ms-1" aria-hidden="true"/>
+                            </a>
+                        </div>
+                        <div t-if="app.installable and !app.installed" class="small o_pan_store_install">
+                            <a t-att-href="state.panelUrl" target="_blank" rel="noopener noreferrer">Install from the Pantalytics panel</a>:
+                            open this Odoo instance, then Apps, Add app, and search for <code t-esc="app.module"/>.
+                        </div>
+                        <div t-if="app.note" class="small text-warning-emphasis" t-esc="app.note"/>
+                    </div>
+                </div>
+            </div>
+        </Layout>
+    </t>
+</templates>
