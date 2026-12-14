@@ -43,12 +43,32 @@ IDEAS_PROPOSE_PATH = "/api/v1/apps/ideas/propose"
 IDEAS_VOTE_PATH = "/api/v1/apps/ideas/vote"
 # The open store: any module, from any source (GET, the fields in the query).
 SEARCH_PATH = "/api/v1/apps/search"
+# What installing one module the store found takes (repositories, modules,
+# blockers), and the install itself, on an Odoo Pantalytics hosts.
+STORE_PLAN_PATH = "/api/v1/apps/store/plan"
+STORE_INSTALL_PATH = "/api/v1/apps/store/install"
+# How the host's install of one module goes (GET): attaching, failed, done
+# or none, with the reason of a failure.
+STORE_STATUS_PATH = "/api/v1/apps/store/status"
 TIMEOUT = 20
+# The install waits for the host to attach the code: longer than any other
+# call.
+STORE_INSTALL_TIMEOUT = 90
+# The screen polls while it waits: a slow answer only delays the next look.
+STORE_STATUS_TIMEOUT = 10
+#: What a person reads when Pantalytics could not be reached or did not
+#: answer in time. What went wrong is in the log, never on the screen.
+NO_ANSWER = "Pantalytics could not be reached. Try again in a few minutes."
 
 
 class PlatformError(Exception):
     """The platform could not be asked: a wrong stand-in address, or no
     answer at all. The text says which, for the person reading Settings."""
+
+
+class PlatformTimeout(PlatformError):
+    """The request went out but no answer came in time: the platform may
+    be doing what it was asked."""
 
 
 def _local(host):
@@ -106,8 +126,12 @@ def call(path, body, key=None, method="POST", timeout=TIMEOUT):
             timeout=timeout,
             allow_redirects=False,
         )
+    except requests.ReadTimeout as error:
+        _logger.warning("[Apps] no answer in %ss from %s: %s", timeout, path, error)
+        raise PlatformTimeout(NO_ANSWER) from error
     except requests.RequestException as error:
-        raise PlatformError(f"Pantalytics did not answer: {error}") from error
+        _logger.warning("[Apps] could not reach %s: %s", path, error)
+        raise PlatformError(NO_ANSWER) from error
     try:
         answer = response.json()
     except ValueError:

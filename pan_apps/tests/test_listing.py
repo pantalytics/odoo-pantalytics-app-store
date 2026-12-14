@@ -37,7 +37,7 @@ class TestListing(PanAppsCase):
         listing = dict(LISTING, rating_count=2)
         original = self.platform.__class__.__call__
 
-        def call(fake, path, body, key=None, method="POST"):
+        def call(fake, path, body, key=None, method="POST", timeout=None):
             status, answer = original(fake, path, body, key, method)
             if path.endswith("/state"):
                 answer = dict(answer, listings={"base_setup": listing})

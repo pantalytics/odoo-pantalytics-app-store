@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Apps > Find more apps: search the open store, any module from any source
 // (OCA, apps.odoo.com, GitHub, Pantalytics), for this Odoo's version.
-// Installing is not done here yet: an installable result points to the
-// Pantalytics panel.
-import { Component, onWillStart, onWillUnmount, useState } from "@odoo/owl";
+// On an Odoo Pantalytics hosts (`can_install`), Install shows what it takes
+// and installs; elsewhere an installable result points to the Pantalytics
+// panel.
+import {
+    Component,
+    onMounted,
+    onWillStart,
+    onWillUnmount,
+    useRef,
+    useState,
+} from "@odoo/owl";
+import { browser } from "@web/core/browser/browser";
+import { Dialog } from "@web/core/dialog/dialog";
 import { _t } from "@web/core/l10n/translation";
+import { ConnectionLostError } from "@web/core/network/rpc";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { Layout } from "@web/search/layout";
@@ -14,6 +25,177 @@ import { standardActionServiceProps } from "@web/webclient/actions/action_servic
 // second (its floor per installation).
 export const PAUSE_MS = 400;
 export const FLOOR_MS = 1000;
+// While the host installs (Odoo restarts meanwhile), ask Odoo for the
+// module's state this often, for this long. Odoo asks Pantalytics how the
+// install goes at most every 30 s of these (STATUS_EVERY).
+export const POLL_MS = 10000;
+// As long as the server keeps the install as under way (PENDING_MINUTES).
+export const POLL_FOR_MS = 20 * 60 * 1000;
+// When the answer to Install never came (the connection to Odoo was cut),
+// how long Odoo may still be asking Pantalytics before the poll trusts that
+// no install is under way (the server's STORE_INSTALL_TIMEOUT, and some).
+export const UNSURE_MS = 2 * 60 * 1000;
+// The name of the app this Odoo just installed itself, across the reload
+// that follows, for the screen to say so once it is back.
+export const INSTALLED_KEY = "pan_apps.store_installed";
+
+function errorText(error) {
+    return error?.data?.message || error?.message || _t("Something went wrong. Try again.");
+}
+
+// Odoo's dialog, which cannot be closed while `locked`: no X, no Esc, while
+// the install request is out.
+export class LockableDialog extends Dialog {
+    static props = { ...Dialog.props, locked: { type: Boolean, optional: true } };
+
+    async dismiss() {
+        if (this.props.locked) {
+            return;
+        }
+        return super.dismiss();
+    }
+}
+
+// What installing one module takes, and the Install that does it.
+export class StoreInstallDialog extends Component {
+    static template = "pan_apps.StoreInstallDialog";
+    static components = { Dialog: LockableDialog };
+    static props = {
+        plan: Object,
+        // Can this Odoo install from this screen at all (the search's word).
+        canInstall: Boolean,
+        // A sentence to show first: why the plan is shown again.
+        notice: { type: String, optional: true },
+        onInstalled: Function,
+        onReplan: Function,
+        close: Function,
+    };
+
+    setup() {
+        this.orm = useService("orm");
+        this.action = useService("action");
+        this.state = useState({ understood: false, busy: false, error: "", needsTick: false });
+        this.primaryRef = useRef("primary");
+        this.cancelRef = useRef("cancel");
+        this.understoodRef = useRef("understood");
+        onMounted(() => {
+            // Start on the action, not on the first repository link.
+            const first = this.showUnderstood
+                ? this.understoodRef.el
+                : this.primaryRef.el || this.cancelRef.el;
+            first?.focus();
+        });
+    }
+
+    get name() {
+        return this.props.plan.result?.name || this.props.plan.module;
+    }
+
+    get title() {
+        return _t("Install %s", this.name);
+    }
+
+    get blocked() {
+        const plan = this.props.plan;
+        return plan.blocked || plan.paid || !plan.can_install;
+    }
+
+    // The listed reasons a blocked plan stops on.
+    get blockers() {
+        const plan = this.props.plan.plan;
+        return plan.missing.length + plan.enterprise.length + plan.conflicts.length;
+    }
+
+    // The platform's note, unless it only repeats a reason listed above it.
+    get showNote() {
+        const plan = this.props.plan.plan;
+        if (!plan.note || plan.unverified.length) {
+            return false;
+        }
+        return !(this.blocked && this.blockers);
+    }
+
+    get showUnderstood() {
+        return this.props.plan.unreviewed && !this.blocked;
+    }
+
+    // Whom the unreviewed app comes from, in a few words.
+    get source() {
+        const plan = this.props.plan;
+        return plan.adds[0]?.short || plan.result?.author || plan.module;
+    }
+
+    get restarts() {
+        return this.props.plan.adds.length > 0;
+    }
+
+    get canConfirm() {
+        return !this.blocked && !this.state.busy;
+    }
+
+    async confirm() {
+        if (!this.canConfirm) {
+            return;
+        }
+        if (this.showUnderstood && !this.state.understood) {
+            this.state.needsTick = true;
+            this.understoodRef.el?.focus();
+            return;
+        }
+        const plan = this.props.plan;
+        Object.assign(this.state, { busy: true, error: "", needsTick: false });
+        let answer;
+        try {
+            answer = await this.orm.call("pan.apps.link", "store_install", [plan.module], {
+                unreviewed_ok: this.state.understood,
+            });
+        } catch (error) {
+            if (error instanceof ConnectionLostError) {
+                if (!browser.navigator.onLine) {
+                    Object.assign(this.state, {
+                        busy: false,
+                        error: _t("Your connection dropped. Check your internet and try again."),
+                    });
+                    return;
+                }
+                // Odoo restarts while the host adds the app: the install is
+                // most likely under way, not failed. The poll checks.
+                this.state.busy = false;
+                this.props.close();
+                this.props.onInstalled(
+                    plan.module,
+                    _t(
+                        "Odoo restarted while the app was added. This page shows Installed when it is done."
+                    ),
+                    { unsure: true }
+                );
+                return;
+            }
+            Object.assign(this.state, { busy: false, error: errorText(error) });
+            return;
+        }
+        this.state.busy = false;
+        if (answer && answer.replan) {
+            // Before close: closing runs the screen's onClose at once.
+            this.props.onReplan(answer.message || "");
+            this.props.close();
+            return;
+        }
+        if (answer && answer.installing) {
+            this.props.close();
+            this.props.onInstalled(plan.module, answer.message || "");
+            return;
+        }
+        if (answer && answer.type) {
+            // This Odoo installed it itself and reloads: say so once back.
+            browser.sessionStorage.setItem(INSTALLED_KEY, this.name);
+            this.state.busy = true;
+            await this.action.doAction(answer);
+            return;
+        }
+        this.props.close();
+    }
+}
 
 export class StoreSearch extends Component {
     static template = "pan_apps.StoreSearch";
@@ -23,6 +205,7 @@ export class StoreSearch extends Component {
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
+        this.notification = useService("notification");
         this.state = useState({
             query: "",
             results: [],
@@ -31,16 +214,56 @@ export class StoreSearch extends Component {
             loading: false,
             searched: false,
             panelUrl: "",
+            canInstall: false,
+            // module: "planning" | "installing" | "waiting"
+            progress: {},
+            // module: a sentence under its row
+            notes: {},
+            // module: true when its install failed; the note is an alert
+            failed: {},
+            // What a screen reader hears: searching, found, installing...
+            announce: "",
         });
+        this.dialog = useService("dialog");
+        this.polls = {};
         this.timer = null;
         this.lastSent = 0;
         this.asked = 0;
-        onWillStart(() => this.search());
-        onWillUnmount(() => clearTimeout(this.timer));
+        // The module whose plan is loading or whose dialog is open: one at
+        // a time.
+        this.opening = null;
+        this.gone = false;
+        // The first search starts at once, without holding up the screen.
+        onWillStart(() => {
+            this.search();
+        });
+        onMounted(() => this.sayInstalled());
+        onWillUnmount(() => {
+            this.gone = true;
+            clearTimeout(this.timer);
+            Object.values(this.polls).forEach(clearTimeout);
+        });
     }
 
     get display() {
         return { controlPanel: {} };
+    }
+
+    // The page-level hint: only once a search answered, without an error,
+    // that this screen does not install.
+    get showPanelHint() {
+        return this.state.searched && !this.state.canInstall && !this.state.message;
+    }
+
+    sayInstalled() {
+        const name = browser.sessionStorage.getItem(INSTALLED_KEY);
+        if (!name) {
+            return;
+        }
+        browser.sessionStorage.removeItem(INSTALLED_KEY);
+        const text = _t("%s is installed.", name);
+        this.notification.add(text, { type: "success" });
+        this.state.announce = text;
     }
 
     onInput(ev) {
@@ -63,31 +286,238 @@ export class StoreSearch extends Component {
     async search() {
         const asked = ++this.asked;
         this.lastSent = Date.now();
-        this.state.loading = true;
-        const answer = await this.orm.call("pan.apps.link", "search_store", [
-            this.state.query,
-        ]);
-        if (asked !== this.asked) {
-            return; // a newer search is under way
-        }
         Object.assign(this.state, {
-            results: answer.results || [],
+            loading: true,
+            message: "",
+            connect: false,
+            announce: _t("Searching"),
+        });
+        let answer;
+        try {
+            answer = await this.orm.call("pan.apps.link", "search_store", [this.state.query]);
+        } catch (error) {
+            answer = { results: [], message: errorText(error) };
+        }
+        if (this.gone || asked !== this.asked) {
+            return; // gone, or a newer search is under way
+        }
+        const results = answer.results || [];
+        Object.assign(this.state, {
+            results,
             message: answer.message || "",
             connect: Boolean(answer.connect),
-            panelUrl: answer.panel_url || "",
+            panelUrl: answer.panel_url || this.state.panelUrl,
+            // A refused search says nothing about installing here.
+            canInstall: answer.message ? this.state.canInstall : Boolean(answer.can_install),
             loading: false,
             searched: true,
+            announce:
+                answer.message ||
+                (results.length === 1
+                    ? _t("1 app found")
+                    : _t("%s apps found", results.length)),
         });
+        // An install under way, asked before a reload or in another tab;
+        // one that failed says why.
+        for (const app of results) {
+            if (app.failure && !this.polls[app.module]) {
+                this.state.notes[app.module] = app.failure;
+                this.state.failed[app.module] = true;
+            } else if (!app.failure) {
+                delete this.state.failed[app.module];
+            }
+            if (app.installing && !this.polls[app.module]) {
+                this.watchInstall(
+                    app.module,
+                    _t(
+                        "Pantalytics is still adding the app. This page shows Installed when it is done."
+                    ),
+                    app.name
+                );
+            }
+        }
     }
 
     labelClass(label) {
         return (
             {
-                Pantalytics: "text-bg-primary",
-                Reviewed: "text-bg-success",
-                OCA: "text-bg-info",
-            }[label] || "text-bg-warning"
+                Pantalytics: "bg-primary-subtle text-primary-emphasis",
+                Reviewed: "bg-success-subtle text-success-emphasis",
+                OCA: "bg-info-subtle text-info-emphasis",
+                Unreviewed: "bg-warning-subtle text-warning-emphasis",
+            }[label] || "text-bg-light border"
         );
+    }
+
+    canInstallRow(app) {
+        return (
+            this.state.canInstall &&
+            app.installable &&
+            !app.installed &&
+            !app.paid &&
+            this.state.progress[app.module] !== "installing"
+        );
+    }
+
+    buyLabel(app) {
+        return app.url.startsWith("https://apps.odoo.com/")
+            ? _t("Buy on apps.odoo.com")
+            : _t("Buy");
+    }
+
+    installButton(module) {
+        return document.querySelector(
+            `.o_pan_store_install_button[data-module="${CSS.escape(module)}"]`
+        );
+    }
+
+    async openInstall(app, notice = "") {
+        const module = app.module;
+        // One plan or dialog at a time: a second press is ignored.
+        if (this.opening) {
+            return;
+        }
+        this.opening = module;
+        this.state.progress[module] = "planning";
+        this.state.announce = _t("Checking %s", app.name);
+        delete this.state.notes[module];
+        delete this.state.failed[module];
+        let plan;
+        try {
+            plan = await this.orm.call("pan.apps.link", "store_plan", [module]);
+        } catch (error) {
+            this.opening = null;
+            delete this.state.progress[module];
+            this.state.notes[module] = errorText(error);
+            this.state.announce = errorText(error);
+            return;
+        } finally {
+            if (this.state.progress[module] === "planning") {
+                delete this.state.progress[module];
+            }
+        }
+        if (this.gone) {
+            this.opening = null;
+            return;
+        }
+        if (plan.state === "installed") {
+            this.opening = null;
+            app.installed = true;
+            this.state.announce = _t("%s is installed.", app.name);
+            return;
+        }
+        let replan = null;
+        this.dialog.add(
+            StoreInstallDialog,
+            {
+                plan,
+                canInstall: this.state.canInstall,
+                notice,
+                onInstalled: (name, message, options) =>
+                    this.watchInstall(name, message, app.name, options),
+                onReplan: (message) => {
+                    replan = message;
+                },
+            },
+            {
+                onClose: () => {
+                    this.opening = null;
+                    if (replan !== null && !notice) {
+                        // The platform wants the plan looked at again: show
+                        // it fresh, once, with why.
+                        this.openInstall(app, replan);
+                        return;
+                    }
+                    if (replan !== null) {
+                        this.state.notes[module] = replan;
+                    }
+                    // Back to the row's Install, or to the search box.
+                    setTimeout(() => {
+                        const target =
+                            this.installButton(module) ||
+                            document.querySelector(".o_pan_store_query");
+                        target?.focus();
+                    });
+                },
+            }
+        );
+    }
+
+    // The host installs and Odoo restarts meanwhile: ask for the module's
+    // state until it is installed, shrugging off the calls that fail while
+    // Odoo is down.
+    // `unsure`: the answer to Install never came. Once Odoo has had time to
+    // finish asking and holds no install of it, say so and offer Install
+    // again, still watching in case the app arrives.
+    watchInstall(module, message, name = module, { unsure = false } = {}) {
+        if (this.gone) {
+            return;
+        }
+        clearTimeout(this.polls[module]);
+        this.state.progress[module] = "installing";
+        this.state.notes[module] = message;
+        this.state.announce = _t("Installing %s", name);
+        const started = Date.now();
+        const until = started + POLL_FOR_MS;
+        const poll = async () => {
+            if (this.gone) {
+                return;
+            }
+            let answer = null;
+            try {
+                answer = await this.orm.silent.call("pan.apps.link", "store_install_state", [
+                    module,
+                ]);
+            } catch {
+                answer = null; // Odoo is restarting
+            }
+            if (this.gone) {
+                return;
+            }
+            if (answer?.state === "failed") {
+                // The platform says the install stopped: Install again.
+                delete this.polls[module];
+                delete this.state.progress[module];
+                this.state.notes[module] =
+                    answer.message || _t("The install did not finish. Press Try again to start it again.");
+                this.state.failed[module] = true;
+                this.state.announce = this.state.notes[module];
+                return;
+            }
+            if (answer?.state === "installed") {
+                delete this.polls[module];
+                delete this.state.progress[module];
+                delete this.state.notes[module];
+                const row = this.state.results.find((app) => app.module === module);
+                if (row) {
+                    row.installed = true;
+                }
+                this.state.announce = _t("%s is installed.", name);
+                return;
+            }
+            if (
+                unsure &&
+                answer &&
+                !answer.pending &&
+                Date.now() - started >= UNSURE_MS &&
+                this.state.progress[module] === "installing"
+            ) {
+                this.state.progress[module] = "waiting";
+                this.state.notes[module] = _t(
+                    "Odoo could not tell whether the install started. Check Apps in a few minutes, or press Install to try again."
+                );
+            }
+            if (Date.now() >= until) {
+                delete this.polls[module];
+                this.state.progress[module] = "waiting";
+                this.state.notes[module] = _t(
+                    "Still not installed. Check Apps in a few minutes, press Install to try again, or mail support@pantalytics.com."
+                );
+                return;
+            }
+            this.polls[module] = setTimeout(poll, POLL_MS);
+        };
+        this.polls[module] = setTimeout(poll, POLL_MS);
     }
 
     openSettings() {
