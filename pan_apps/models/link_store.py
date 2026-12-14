@@ -389,9 +389,10 @@ class PanAppsLinkStore(models.Model):
         reason = _text(answer.get("reason"))[:MAX_REASON].rstrip(" .")
         if reason:
             return _(
-                "The install did not finish: %s. Press Install to try again.", reason
+                "The install did not finish: %s. Press Try again to start it again.",
+                reason,
             )
-        return _("The install did not finish. Press Install to try again.")
+        return _("The install did not finish. Press Try again to start it again.")
 
     @api.model
     def store_module_state(self, module):

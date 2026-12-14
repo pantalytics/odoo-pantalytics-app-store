@@ -433,7 +433,7 @@ class TestContract(StoreCase):
                 "state": "failed",
                 "pending": False,
                 "message": "The install did not finish: The server could not "
-                "add the app. Press Install to try again.",
+                "add the app. Press Try again to start it again.",
             },
         }
         for name, state in expected.items():
@@ -472,7 +472,7 @@ class TestInstallState(StoreCase):
 
 FAILED = (
     "The install did not finish: The repository could not be cloned. "
-    "Press Install to try again."
+    "Press Try again to start it again."
 )
 
 
@@ -560,7 +560,7 @@ class TestInstallStatus(StoreCase):
         self.platform.status_answer = (200, {"state": "failed", "reason": 7})
         self.assertEqual(
             self.Link.store_install_state("queue_job")["message"],
-            "The install did not finish. Press Install to try again.",
+            "The install did not finish. Press Try again to start it again.",
         )
 
     def test_attaching_keeps_installing_and_asks_every_30_seconds(self):

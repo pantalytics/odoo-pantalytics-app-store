@@ -20,6 +20,7 @@
                 <div t-if="state.message" class="alert alert-warning o_pan_store_message" role="alert">
                     <t t-esc="state.message"/>
                     <button t-if="state.connect" type="button" class="btn btn-link p-0 ms-2 align-baseline" t-on-click="openSettings">Open Settings</button>
+                    <button t-else="" type="button" class="btn btn-link p-0 ms-2 align-baseline o_pan_store_retry" t-on-click="() => this.search()">Try again</button>
                 </div>
                 <p t-elif="state.searched and !state.loading and !state.results.length" class="text-muted o_pan_store_empty">
                     No apps match your search.
@@ -52,7 +53,7 @@
                                     t-att-data-module="app.module"
                                     t-att-aria-disabled="state.progress[app.module] === 'planning' ? 'true' : 'false'"
                                     t-on-click="() => this.openInstall(app)">
-                                <i t-if="state.progress[app.module] === 'planning'" class="fa fa-circle-o-notch fa-spin me-1" aria-hidden="true"/>Install<span class="visually-hidden"> <t t-esc="app.name"/></span>
+                                <i t-if="state.progress[app.module] === 'planning'" class="fa fa-circle-o-notch fa-spin me-1" aria-hidden="true"/><t t-if="state.failed[app.module]">Try again</t><t t-else="">Install</t><span class="visually-hidden"> <t t-esc="app.name"/></span>
                             </button>
                             <span t-if="state.progress[app.module] === 'planning'" class="small text-muted ms-2 o_pan_store_planning">Checking what it takes...</span>
                         </div>
@@ -62,7 +63,11 @@
                             </a>
                             <div class="small text-muted mt-1">After buying, install it from the Pantalytics panel.</div>
                         </div>
-                        <div t-if="state.notes[app.module] and !app.installed" class="small mt-1 o_pan_store_row_note" t-esc="state.notes[app.module]"/>
+                        <div t-if="state.notes[app.module] and !app.installed and state.failed[app.module]" class="alert alert-danger small mt-2 mb-0 py-2 o_pan_store_row_note o_pan_store_failed" role="alert">
+                            <div><i class="fa fa-exclamation-triangle me-1" aria-hidden="true"/><strong>Installing <t t-esc="app.name"/> failed.</strong> <t t-esc="state.notes[app.module]"/></div>
+                            <div class="mt-1">Keeps failing? Mail <a href="mailto:support@pantalytics.com">support@pantalytics.com</a>.</div>
+                        </div>
+                        <div t-elif="state.notes[app.module] and !app.installed" class="small mt-1 o_pan_store_row_note" t-esc="state.notes[app.module]"/>
                         <div t-if="!state.canInstall and app.installable and !app.installed and !app.paid" class="small o_pan_store_install">
                             <a t-att-href="state.panelUrl" target="_blank" rel="noopener noreferrer">Install from the Pantalytics panel</a>:
                             open this Odoo instance, then Apps, Add app, and search for <code t-esc="app.module"/>.

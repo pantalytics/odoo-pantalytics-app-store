@@ -219,6 +219,8 @@ export class StoreSearch extends Component {
             progress: {},
             // module: a sentence under its row
             notes: {},
+            // module: true when its install failed; the note is an alert
+            failed: {},
             // What a screen reader hears: searching, found, installing...
             announce: "",
         });
@@ -320,6 +322,9 @@ export class StoreSearch extends Component {
         for (const app of results) {
             if (app.failure && !this.polls[app.module]) {
                 this.state.notes[app.module] = app.failure;
+                this.state.failed[app.module] = true;
+            } else if (!app.failure) {
+                delete this.state.failed[app.module];
             }
             if (app.installing && !this.polls[app.module]) {
                 this.watchInstall(
@@ -376,6 +381,7 @@ export class StoreSearch extends Component {
         this.state.progress[module] = "planning";
         this.state.announce = _t("Checking %s", app.name);
         delete this.state.notes[module];
+        delete this.state.failed[module];
         let plan;
         try {
             plan = await this.orm.call("pan.apps.link", "store_plan", [module]);
@@ -473,7 +479,8 @@ export class StoreSearch extends Component {
                 delete this.polls[module];
                 delete this.state.progress[module];
                 this.state.notes[module] =
-                    answer.message || _t("The install did not finish. Press Install to try again.");
+                    answer.message || _t("The install did not finish. Press Try again to start it again.");
+                this.state.failed[module] = true;
                 this.state.announce = this.state.notes[module];
                 return;
             }
