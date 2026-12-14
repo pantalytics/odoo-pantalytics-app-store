@@ -13,9 +13,13 @@ It also runs on an Odoo you host yourself: see below.
 Apps > Find more apps searches the open store: OCA modules, apps from
 apps.odoo.com and Pantalytics apps for your Odoo version, each with its
 label (Pantalytics, Reviewed, OCA or Unreviewed), licence and price.
-Modules already on this Odoo are marked Installed. You can't install
-from that screen yet: install from the Pantalytics panel (your Odoo
-instance, Apps, Add app). It needs a connected Odoo.
+Modules already on this Odoo are marked Installed. On an Odoo hosted by
+Pantalytics, Install there shows what the app takes (the repositories it
+adds and the modules it installs) and installs it; an unreviewed app asks
+you to confirm first. While the host adds the app, its row shows
+Installing, also after a reload; if the install fails, the row says why
+and offers Install again. Elsewhere, install from the Pantalytics panel (your
+Odoo instance, Apps, Add app). It needs a connected Odoo.
 
 Apps > Ideas is where your workspace proposes features for the apps every
 Pantalytics customer shares, and spends its one vote a week. Each month

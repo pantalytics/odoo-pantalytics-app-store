@@ -6,6 +6,13 @@
          happen in one place. Developer mode shows Odoo's full list. -->
     <record id="base.open_module_tree" model="ir.actions.act_window">
         <field name="context">{'search_default_app': 1, 'pan_apps_store': 1}</field>
+        <!-- A search that finds nothing here points to Find more apps:
+             Apps lists only what this Odoo already has. -->
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No app here matches your search.</p>
+            <p><a href="/odoo/action-pan_apps.action_pan_apps_store_search" class="btn btn-primary o_pan_apps_find_more">Find more apps</a></p>
+            <p>Search OCA, apps.odoo.com and Pantalytics apps for this Odoo.</p>
+        </field>
     </record>
     <!-- The Apps tile on the home screen wears the store's icon: Apps is our
          store now. uninstall_hook puts Odoo's own icon back. -->
