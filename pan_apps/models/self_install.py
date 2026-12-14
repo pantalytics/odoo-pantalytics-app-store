@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Putting an app's code on this Odoo ourselves, for an Odoo no provider of
 ours can reach (self-hosted). Pure: no model, no environment of Odoo's; the
 paths come in as arguments, so the tests run it on a folder of their own.

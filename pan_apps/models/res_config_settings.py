@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Settings, Pantalytics Apps: the connection, Automatic updates and the
 anonymous count.
 

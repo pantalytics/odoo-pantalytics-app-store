@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """The store's work on our apps' code runs right after its cron job, once
 the job's row is released (see `ir_module_module_self.run_after_job`), and
 only when a cron worker ran the job: "Run manually" runs it in a web

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Pantalytics apps in Odoo's own Apps.
 
 The platform says which apps there are and what each is on this Odoo
@@ -41,6 +41,7 @@ from odoo.modules.module import get_module_path
 
 from . import platform
 from .ir_module_module_self import CONNECT_MESSAGE
+from .link import REFUSALS
 
 _logger = logging.getLogger(__name__)
 
@@ -77,8 +78,10 @@ class IrModuleModule(models.Model):
     pan_updating = fields.Boolean(readonly=True, copy=False)
     # Where the app's code is, per series (the catalog's `source`), and
     # whether it needs a plan.
-    pan_source = fields.Json(readonly=True, copy=False)
-    pan_paid = fields.Boolean(readonly=True, copy=False)
+    # prefetch=False: a database that missed its -u lacks these columns, and
+    # every read of a module (Mail Pro reads installed_version) would fail.
+    pan_source = fields.Json(readonly=True, copy=False, prefetch=False)
+    pan_paid = fields.Boolean(readonly=True, copy=False, prefetch=False)
     # Apps' side panel lists these under APPS; ours come first.
     module_type = fields.Selection(
         selection_add=[("pantalytics", "Pantalytics Apps"), ("official",)],
@@ -104,7 +107,16 @@ class IrModuleModule(models.Model):
     def _pan_sync(self):
         """Read the store and bring the module records in line with it."""
         link = self._pan_link()
-        answer = link.store_call(platform.STATE_PATH, {})
+        answer = link.store_call(platform.STATE_PATH, {}, quiet=("not_hosted",))
+        if answer is None:
+            # An Odoo we do not host is connected all the same: its apps
+            # come from the public catalog and its host installs them.
+            self._pan_read_catalog()
+            vals = {"last_sync": fields.Datetime.now()}
+            if link.last_error == REFUSALS["not_hosted"]:
+                vals["last_error"] = False
+            link.sudo().write(vals)
+            return
         # What the server does is the switch's truth; with no app attached
         # yet it says nothing, and the switch stays as it was set.
         auto = answer.get("auto_update")
