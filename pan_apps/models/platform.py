@@ -43,6 +43,10 @@ IDEAS_PROPOSE_PATH = "/api/v1/apps/ideas/propose"
 IDEAS_VOTE_PATH = "/api/v1/apps/ideas/vote"
 # The open store: any module, from any source (GET, the fields in the query).
 SEARCH_PATH = "/api/v1/apps/search"
+# What installing one module the store found takes (repositories, modules,
+# blockers), and the install itself, on an Odoo Pantalytics hosts.
+STORE_PLAN_PATH = "/api/v1/apps/store/plan"
+STORE_INSTALL_PATH = "/api/v1/apps/store/install"
 TIMEOUT = 20
 
 

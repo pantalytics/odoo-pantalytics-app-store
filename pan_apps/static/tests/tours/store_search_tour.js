@@ -12,3 +12,24 @@ registry.category("web_tour.tours").add("pan_apps_store_search", {
         { trigger: ".o_pan_store_search:not(:has(.o_pan_store_result:contains(Mail Pro)))" },
     ],
 });
+
+// Install from Find more apps on an Odoo Pantalytics hosts: the plan in a
+// dialog, the unreviewed box, and the row waiting while the host installs.
+registry.category("web_tour.tours").add("pan_apps_store_install", {
+    steps: () => [
+        { trigger: ".o_pan_store_search input.o_pan_store_query" },
+        { trigger: ".o_pan_store_search:not(:has(.o_pan_store_panel_hint))" },
+        { trigger: "input.o_pan_store_query", run: "edit queue" },
+        {
+            trigger: ".o_pan_store_result:contains(Job Queue) .o_pan_store_install_button",
+            run: "click",
+        },
+        { trigger: ".modal .o_pan_store_adds:contains(OCA/queue):contains(19.0)" },
+        { trigger: ".modal .o_pan_store_modules:contains(queue_job)" },
+        { trigger: ".modal button.o_pan_store_confirm[disabled]" },
+        { trigger: ".modal input.o_pan_store_understood", run: "check" },
+        { trigger: ".modal button.o_pan_store_confirm:not([disabled])", run: "click" },
+        { trigger: "body:not(:has(.modal))" },
+        { trigger: ".o_pan_store_result:contains(Job Queue) .o_pan_store_installing" },
+    ],
+});

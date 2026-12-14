@@ -20,6 +20,7 @@ neutralized.
 import json
 import logging
 import os
+import re
 from urllib.parse import urlsplit
 
 from odoo import _, api, fields, models, release
@@ -361,7 +362,13 @@ class PanAppsLink(models.Model):
         )
         for row in results:
             row["installed"] = row["module"] in installed
-        return {"results": results, "message": "", "panel_url": self._panel_url()}
+        return {
+            "results": results,
+            "message": "",
+            "panel_url": self._panel_url(),
+            # Older platforms do not say: then this screen does not install.
+            "can_install": answer.get("can_install") is True,
+        }
 
     @api.model
     def _panel_url(self):
@@ -384,6 +391,7 @@ class PanAppsLink(models.Model):
         url = text("url")
         if not url.startswith(("https://", "http://")):
             url = ""
+        price = text("price")
         return {
             "module": text("module"),
             "name": text("name") or text("module"),
@@ -394,7 +402,11 @@ class PanAppsLink(models.Model):
             "recommended": row.get("recommended") is True,
             "license": text("license"),
             "version": text("version"),
-            "price": text("price"),
+            "price": price,
+            # Not installed from Find more apps: a paid app needs its plan.
+            # A price of 0, in any currency, is free; the plan has the
+            # platform's own word on it.
+            "paid": row.get("paid") is True or bool(re.search(r"[1-9]", price)),
             "url": url,
             "status": text("status"),
             "installable": row.get("installable") is True,

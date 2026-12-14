@@ -8,5 +8,6 @@ from . import (
     ir_module_module_self,  # noqa: F401
     link,  # noqa: F401
     link_carried,  # noqa: F401
+    link_store,  # noqa: F401
     res_config_settings,  # noqa: F401
 )
