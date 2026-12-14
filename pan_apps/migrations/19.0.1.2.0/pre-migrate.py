@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """The listing columns exist before the new code reads them: the store's
 cron writes ir_module_module every minute, also while -u runs."""
 

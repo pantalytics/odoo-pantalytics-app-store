@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+"""Connect to Pantalytics: what the start says, and where the way back lands.
+
+A copy says `staging: true` on the start, so the approval page asks which
+production it is a copy of; a production never sends the key at all. The
+screen Connect was pressed on is kept in the session and the return route
+pops it once, so an app that starts the pairing (Mail Pro's Inbox) gets its
+person back where they were.
+"""
+
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from odoo.tests import tagged
+
+from ..controllers.main import PanAppsReturn
+from ..models import link as link_module
+from ..models import platform
+from .test_pan_apps import PanAppsCase
+
+START = platform.LINK_PREFIX + "/start"
+
+
+class _Session(dict):
+    pass
+
+
+def _started():
+    return 200, {
+        "status": "started",
+        "user_code": "ABCD-EFGH",
+        "device_token": "dev",
+        "verify_url": "https://apps.test/link",
+        "verify_url_complete": "https://apps.test/link?code=ABCD-EFGH",
+    }
+
+
+@tagged("post_install", "-at_install")
+class TestConnect(PanAppsCase):
+    def setUp(self):
+        super().setUp()
+        self.platform.answers[START] = _started()
+        self.session = _Session()
+        self.request = SimpleNamespace(
+            session=self.session,
+            httprequest=SimpleNamespace(
+                referrer="http://odoo.test/odoo/action-mail_pro_inbox?x=1",
+                host="odoo.test",
+            ),
+        )
+        patcher = patch.object(link_module, "request", self.request)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _start_body(self):
+        return next(body for _m, path, body, _k in self.platform.calls if path == START)
+
+    def test_a_production_sends_no_staging_at_all(self):
+        self.params.set_bool("database.is_neutralized", False)
+        with patch.dict("os.environ", {"ODOO_STAGE": "production"}):
+            action = self.Link.action_connect()
+        self.assertEqual(action["url"], "https://apps.test/link?code=ABCD-EFGH")
+        self.assertNotIn("staging", self._start_body())
+
+    def test_a_neutralized_copy_says_staging(self):
+        self.params.set_bool("database.is_neutralized", True)
+        self.Link.action_connect()
+        self.assertIs(self._start_body()["staging"], True)
+
+    def test_an_odoo_sh_staging_branch_says_staging(self):
+        self.params.set_bool("database.is_neutralized", False)
+        with patch.dict("os.environ", {"ODOO_STAGE": "staging"}):
+            self.Link.action_connect()
+        self.assertIs(self._start_body()["staging"], True)
+
+    def test_the_screen_connect_was_pressed_on_is_kept(self):
+        self.Link.action_connect()
+        self.assertEqual(
+            self.session[link_module.CONNECT_BACK_KEY],
+            "/odoo/action-mail_pro_inbox?x=1",
+        )
+
+    def test_a_caller_names_the_way_back_itself(self):
+        self.Link.with_context(pan_apps_back="/odoo/mail").action_connect()
+        self.assertEqual(self.session[link_module.CONNECT_BACK_KEY], "/odoo/mail")
+
+    def test_another_host_s_referer_is_not_kept(self):
+        self.request.httprequest.referrer = "https://evil.test/odoo"
+        self.Link.action_connect()
+        self.assertFalse(self.session[link_module.CONNECT_BACK_KEY])
+
+    def test_the_way_back_is_a_path_on_this_odoo_or_apps(self):
+        safe = link_module.safe_back
+        self.assertEqual(safe("/odoo/mail"), "/odoo/mail")
+        for bad in (
+            None,
+            False,
+            "",
+            "https://evil.test",
+            "//evil.test",
+            "/\\evil.test",
+        ):
+            self.assertEqual(safe(bad), "/odoo/apps", bad)
+
+    def test_the_return_route_lands_there_once(self):
+        self.Link.with_context(pan_apps_back="/odoo/mail").action_connect()
+        redirects = []
+        fake = SimpleNamespace(
+            session=self.session,
+            env=self.env,
+            redirect=lambda url: redirects.append(url) or url,
+        )
+        with patch("odoo.addons.pan_apps.controllers.main.request", fake):
+            PanAppsReturn.pantalytics_return.__wrapped__(PanAppsReturn())
+            PanAppsReturn.pantalytics_return.__wrapped__(PanAppsReturn())
+        self.assertEqual(redirects, ["/odoo/mail", "/odoo/apps"])

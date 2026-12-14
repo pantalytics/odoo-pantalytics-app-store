@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """A stand-in for the Pantalytics platform, for tools/e2e_self_hosted.sh.
 
 Serves the public catalog from <data>/catalog.json (the test rewrites it

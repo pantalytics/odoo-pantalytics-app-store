@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Installing and updating our apps on an Odoo we do not host.
 
 **Which path** (`_pan_path`). An Odoo the platform says it hosts
