@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Write the stub platform's catalog (the contract in docs/plans/self-hosted.md).
 
 python3 catalog.py <out file> <series> <free app: key,module,name,repo> \

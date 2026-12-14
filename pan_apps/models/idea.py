@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Apps > Ideas: ideas for the apps every Pantalytics workspace shares.
 
 An idea is the platform's, shared across workspaces
