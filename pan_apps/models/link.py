@@ -183,7 +183,7 @@ class PanAppsLink(models.Model):
         platform's own answer (`staging` on the row), which would keep a
         database staging after the platform moved it."""
         param = (
-            self.env["ir.config_parameter"].sudo().get_param("database.is_neutralized")
+            self.env["ir.config_parameter"].sudo().get_bool("database.is_neutralized")
         )
         return bool(param) or os.environ.get("ODOO_STAGE", "") in COPY_STAGES
 

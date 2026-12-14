@@ -56,19 +56,19 @@ class TestConnect(PanAppsCase):
         return next(body for _m, path, body, _k in self.platform.calls if path == START)
 
     def test_a_production_sends_no_staging_at_all(self):
-        self.params.set_param("database.is_neutralized", False)
+        self.params.set_bool("database.is_neutralized", False)
         with patch.dict("os.environ", {"ODOO_STAGE": "production"}):
             action = self.Link.action_connect()
         self.assertEqual(action["url"], "https://apps.test/link?code=ABCD-EFGH")
         self.assertNotIn("staging", self._start_body())
 
     def test_a_neutralized_copy_says_staging(self):
-        self.params.set_param("database.is_neutralized", True)
+        self.params.set_bool("database.is_neutralized", True)
         self.Link.action_connect()
         self.assertIs(self._start_body()["staging"], True)
 
     def test_an_odoo_sh_staging_branch_says_staging(self):
-        self.params.set_param("database.is_neutralized", False)
+        self.params.set_bool("database.is_neutralized", False)
         with patch.dict("os.environ", {"ODOO_STAGE": "staging"}):
             self.Link.action_connect()
         self.assertIs(self._start_body()["staging"], True)
