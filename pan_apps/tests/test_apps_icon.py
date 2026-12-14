@@ -22,3 +22,19 @@ class TestAppsIcon(TransactionCase):
         menu.web_icon = "other_module,static/description/icon.png"
         uninstall_hook(self.env)
         self.assertEqual(menu.web_icon, "other_module,static/description/icon.png")
+
+
+@tagged("post_install", "-at_install")
+class TestAppsFindsNothing(TransactionCase):
+    """A search on Apps that finds nothing points to Find more apps."""
+
+    def test_the_empty_apps_page_links_find_more_apps(self):
+        help_ = self.env.ref("base.open_module_tree").help
+        self.assertIn("/odoo/action-pan_apps.action_pan_apps_store_search", help_)
+        self.assertTrue(self.env.ref("pan_apps.action_pan_apps_store_search"))
+
+    def test_uninstall_gives_odoos_text_back(self):
+        uninstall_hook(self.env)
+        help_ = self.env.ref("base.open_module_tree").help
+        self.assertIn("No module found!", help_)
+        self.assertNotIn("pan_apps", help_)
