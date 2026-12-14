@@ -1,0 +1,194 @@
+{
+  "search": {
+    "http": 200,
+    "body": {
+      "results": [
+        {
+          "module": "helpdesk_mgmt",
+          "name": "Helpdesk Management",
+          "summary": "Tickets",
+          "author": "",
+          "source": "oca",
+          "label": "OCA",
+          "recommended": false,
+          "license": "",
+          "version": "",
+          "price": "",
+          "url": "",
+          "repo": "https://github.com/OCA/helpdesk",
+          "branch": "19.0",
+          "status": "",
+          "installed": false,
+          "installable": true,
+          "paid": false,
+          "note": ""
+        }
+      ],
+      "can_install": true
+    }
+  },
+  "plan": {
+    "http": 200,
+    "body": {
+      "result": {
+        "module": "web_timeline",
+        "name": "web_timeline",
+        "summary": "",
+        "author": "",
+        "source": "oca",
+        "label": "OCA",
+        "recommended": false,
+        "license": "",
+        "version": "",
+        "price": "",
+        "url": "",
+        "repo": "https://github.com/OCA/web",
+        "branch": "19.0",
+        "status": "",
+        "installed": false,
+        "installable": true,
+        "paid": false,
+        "note": ""
+      },
+      "plan": {
+        "ok": true,
+        "install": [
+          "base_tech",
+          "web_timeline"
+        ],
+        "missing": [],
+        "enterprise": [],
+        "conflicts": [],
+        "unverified": [],
+        "note": ""
+      },
+      "adds": [
+        {
+          "repo": "https://github.com/OCA/web",
+          "branch": "19.0",
+          "modules": [
+            "web_timeline"
+          ],
+          "short": "OCA/web"
+        }
+      ],
+      "edition": "community",
+      "unreviewed": false,
+      "paid": false,
+      "can_install": true
+    }
+  },
+  "plan_stopped": {
+    "http": 200,
+    "body": {
+      "result": {
+        "module": "web_timeline",
+        "name": "web_timeline",
+        "summary": "",
+        "author": "",
+        "source": "oca",
+        "label": "OCA",
+        "recommended": false,
+        "license": "",
+        "version": "",
+        "price": "",
+        "url": "",
+        "repo": "https://github.com/OCA/web",
+        "branch": "19.0",
+        "status": "",
+        "installed": false,
+        "installable": true,
+        "paid": false,
+        "note": ""
+      },
+      "plan": {
+        "ok": false,
+        "install": [],
+        "missing": [
+          {
+            "module": "queue_job",
+            "needed_by": "web_timeline"
+          }
+        ],
+        "enterprise": [
+          "account_accountant"
+        ],
+        "conflicts": [
+          {
+            "module": "web_widget",
+            "repos": [
+              "https://github.com/OCA/web",
+              "https://github.com/OCA/server-tools"
+            ]
+          }
+        ],
+        "unverified": [],
+        "note": ""
+      },
+      "adds": [],
+      "edition": "community",
+      "unreviewed": false,
+      "paid": false,
+      "can_install": false
+    }
+  },
+  "install_installing": {
+    "http": 200,
+    "body": {
+      "status": "ok",
+      "installing": true
+    }
+  },
+  "install_local": {
+    "http": 200,
+    "body": {
+      "status": "ok",
+      "local": true
+    }
+  },
+  "refusals": {
+    "bad_request": 400,
+    "busy": 409,
+    "host_refused": 502,
+    "host_unreachable": 502,
+    "invalid": 401,
+    "limited": 429,
+    "not_hosted": 409,
+    "revoked": 403,
+    "staging": 403,
+    "store_confirm": 409,
+    "store_gone": 404,
+    "store_plan": 409,
+    "store_unavailable": 503,
+    "too_soon": 429,
+    "wrong_database": 403
+  },
+  "status_none": {
+    "http": 200,
+    "body": {
+      "state": "none",
+      "reason": ""
+    }
+  },
+  "status_attaching": {
+    "http": 200,
+    "body": {
+      "state": "attaching",
+      "reason": ""
+    }
+  },
+  "status_failed": {
+    "http": 200,
+    "body": {
+      "state": "failed",
+      "reason": "The server could not add the app."
+    }
+  },
+  "status_done": {
+    "http": 200,
+    "body": {
+      "state": "done",
+      "reason": ""
+    }
+  }
+}
