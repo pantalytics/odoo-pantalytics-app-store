@@ -26,7 +26,8 @@ import { standardActionServiceProps } from "@web/webclient/actions/action_servic
 export const PAUSE_MS = 400;
 export const FLOOR_MS = 1000;
 // While the host installs (Odoo restarts meanwhile), ask Odoo for the
-// module's state this often, for this long.
+// module's state this often, for this long. Odoo asks Pantalytics how the
+// install goes at most every 30 s of these (STATUS_EVERY).
 export const POLL_MS = 10000;
 // As long as the server keeps the install as under way (PENDING_MINUTES).
 export const POLL_FOR_MS = 20 * 60 * 1000;
@@ -314,8 +315,12 @@ export class StoreSearch extends Component {
                     ? _t("1 app found")
                     : _t("%s apps found", results.length)),
         });
-        // An install under way, asked before a reload or in another tab.
+        // An install under way, asked before a reload or in another tab;
+        // one that failed says why.
         for (const app of results) {
+            if (app.failure && !this.polls[app.module]) {
+                this.state.notes[app.module] = app.failure;
+            }
             if (app.installing && !this.polls[app.module]) {
                 this.watchInstall(
                     app.module,
@@ -461,6 +466,15 @@ export class StoreSearch extends Component {
                 answer = null; // Odoo is restarting
             }
             if (this.gone) {
+                return;
+            }
+            if (answer?.state === "failed") {
+                // The platform says the install stopped: Install again.
+                delete this.polls[module];
+                delete this.state.progress[module];
+                this.state.notes[module] =
+                    answer.message || _t("The install did not finish. Press Install to try again.");
+                this.state.announce = this.state.notes[module];
                 return;
             }
             if (answer?.state === "installed") {

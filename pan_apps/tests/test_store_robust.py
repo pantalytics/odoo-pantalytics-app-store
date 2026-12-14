@@ -12,13 +12,13 @@ from unittest.mock import patch
 
 import requests
 
-from odoo import fields
+from odoo import SUPERUSER_ID, api, fields
 from odoo.exceptions import UserError
-from odoo.tests import tagged
+from odoo.tests import TransactionCase, tagged
 
 from ..models import platform
-from ..models.link_store import PENDING_PARAM, STORE_REFUSALS
-from .test_pan_apps import PanAppsCase
+from ..models.link_store import STORE_REFUSALS
+from .test_pan_apps import KEY, PanAppsCase
 from .test_store_search import _result, _stand_in
 
 #: platform.call itself, before any test stands in for it.
@@ -56,11 +56,32 @@ def _contract():
 class StoreCase(PanAppsCase):
     def setUp(self):
         super().setUp()
+        # The marker of an install under way is written in a cursor of its
+        # own: here that cursor wraps the test's, so the test sees it.
+        self.registry_enter_test_mode()
         _stand_in(self)
         self.link = self._connect()
 
     def _pending(self):
-        return json.loads(self.params.get_param(PENDING_PARAM) or "{}")
+        """{module: the row} of every marker, fresh or not."""
+        rows = self.env["pan.apps.store.pending"].sudo().search([])
+        return {row.module: row for row in rows}
+
+    def _mark(self, module, minutes_ago=0, asked_seconds_ago=None):
+        """A marker as an earlier request left it."""
+        now = fields.Datetime.now()
+        asked = (
+            now - timedelta(seconds=asked_seconds_ago)
+            if asked_seconds_ago is not None
+            else False
+        )
+        self.env["pan.apps.store.pending"].sudo().create(
+            {
+                "module": module,
+                "started": now - timedelta(minutes=minutes_ago),
+                "status_asked": asked,
+            }
+        )
 
     def _module_class(self):
         return type(self.env["ir.module.module"])
@@ -143,33 +164,41 @@ class TestInstallingIsRemembered(StoreCase):
         (row,) = self.Link.search_store("queue")["results"]
         self.assertTrue(row["installing"])
 
-    def test_a_second_install_is_refused_here(self):
+    def test_a_second_install_asks_the_platform_again(self):
+        """The marker is for the screen only: the platform's busy decides."""
         self.Link.store_install("queue_job", unreviewed_ok=True)
         before = len(self.platform.calls)
+        self.assertTrue(self.Link.store_install("queue_job")["installing"])
+        self.assertEqual(len(self.platform.calls), before + 1)
+        self.platform.answers[platform.STORE_INSTALL_PATH] = (409, {"status": "busy"})
         with self.assertRaises(UserError) as caught:
-            self.Link.store_install("queue_job", unreviewed_ok=True)
-        self.assertIn("still adding", caught.exception.args[0])
-        self.assertEqual(len(self.platform.calls), before)
+            self.Link.store_install("queue_job")
+        self.assertEqual(caught.exception.args[0], STORE_REFUSALS["busy"])
+        self.assertEqual(list(self._pending()), ["queue_job"])
 
-    def test_an_old_or_finished_install_is_dropped(self):
-        old = fields.Datetime.now() - timedelta(minutes=21)
-        fresh = fields.Datetime.now()
-        self.params.set_param(
-            PENDING_PARAM,
-            json.dumps(
-                {
-                    "queue_job": fields.Datetime.to_string(old),
-                    "base": fields.Datetime.to_string(fresh),
-                }
-            ),
-        )
+    def test_an_old_or_finished_install_is_not_shown(self):
+        self._mark("queue_job", minutes_ago=21)
+        self._mark("base")
         self.platform.found["x"] = [_result("queue_job", "Job Queue")]
         self.platform.found["y"] = [_result("base", "Base")]
         self.assertFalse(self.Link.search_store("x")["results"][0]["installing"])
         self.assertFalse(self.Link.search_store("y")["results"][0]["installing"])
-        self.assertEqual(self._pending(), {})
-        # And the install may be asked again.
-        self.assertTrue(self.Link.store_install("queue_job")["installing"])
+        self.assertEqual(
+            self.Link.store_install_state("queue_job"), {"state": "", "pending": False}
+        )
+
+    def test_reading_never_writes(self):
+        """The search and the poll leave the markers alone: only a write
+        clears the old ones."""
+        self._mark("queue_job", minutes_ago=21)
+        self._mark("base")
+        self.platform.found["x"] = [_result("queue_job", "Job Queue")]
+        self.Link.search_store("x")
+        self.Link.store_install_state("queue_job")
+        self.Link.store_install_state("base")
+        self.assertEqual(sorted(self._pending()), ["base", "queue_job"])
+        self.Link.store_install("web_timeline")
+        self.assertEqual(sorted(self._pending()), ["web_timeline"])
 
     def test_a_local_install_is_not_remembered(self):
         self.platform.install_answer = {"status": "ok", "local": True}
@@ -419,3 +448,187 @@ class TestInstallState(StoreCase):
         answer["adds"] = {"repo": "https://github.com/OCA/queue"}
         self.platform.answers[platform.STORE_PLAN_PATH] = (200, answer)
         self.assertEqual(self.Link.store_plan("queue_job")["adds"], [])
+
+
+FAILED = (
+    "The install did not finish: The repository could not be cloned. "
+    "Press Install to try again."
+)
+
+
+@tagged("post_install", "-at_install")
+class TestInstallStatus(StoreCase):
+    """While a module is Installing, the poll asks the platform how the
+    install goes, at most every STATUS_EVERY seconds, and stops on a
+    failure."""
+
+    def _ask_again(self, module, seconds=31):
+        """As if the platform was last asked `seconds` ago."""
+        row = self._pending()[module]
+        row.status_asked = fields.Datetime.now() - timedelta(seconds=seconds)
+        row.flush_recordset()
+
+    def _status_calls(self):
+        return [
+            (method, body, key)
+            for method, path, body, key in self.platform.calls
+            if path == platform.STORE_STATUS_PATH
+        ]
+
+    def test_a_failed_install_ends_installing(self):
+        self.Link.store_install("queue_job", unreviewed_ok=True)
+        self._ask_again("queue_job")
+        self.platform.status_answer = (
+            200,
+            {"state": "failed", "reason": "The repository could not be cloned."},
+        )
+        failed = {"state": "failed", "pending": False, "message": FAILED}
+        self.assertEqual(self.Link.store_install_state("queue_job"), failed)
+        self.assertEqual(
+            self._status_calls(),
+            [("GET", {"db_uuid": self.uuid, "module": "queue_job"}, KEY)],
+        )
+        (row,) = self.Link.search_store("queue")["results"]
+        self.assertFalse(row["installing"])
+        self.assertEqual(row["failure"], FAILED)
+        # Another tab polls: it says the same, without asking again.
+        self.assertEqual(self.Link.store_install_state("queue_job"), failed)
+        self.assertEqual(len(self._status_calls()), 1)
+        # Install again: Installing again, the failure forgotten.
+        self.assertTrue(self.Link.store_install("queue_job")["installing"])
+        self.assertEqual(
+            self.Link.store_install_state("queue_job"), {"state": "", "pending": True}
+        )
+        (row,) = self.Link.search_store("queue")["results"]
+        self.assertTrue(row["installing"])
+        self.assertEqual(row["failure"], "")
+
+    def test_a_fresh_install_is_not_asked_about_at_once(self):
+        """An earlier attempt's failure is not taken for this one's: the
+        platform is first asked STATUS_EVERY seconds after Install."""
+        self.platform.status_answer = (200, {"state": "failed", "reason": "Old."})
+        self.Link.store_install("queue_job", unreviewed_ok=True)
+        self.assertEqual(
+            self.Link.store_install_state("queue_job"), {"state": "", "pending": True}
+        )
+        self.assertEqual(self._status_calls(), [])
+
+    def test_a_copy_asks_nothing(self):
+        self._mark("queue_job")
+        self.params.set_param("database.is_neutralized", "1")
+        self.assertEqual(
+            self.Link.store_install_state("queue_job"), {"state": "", "pending": True}
+        )
+        self.assertEqual(self._status_calls(), [])
+
+    def test_a_failure_without_a_reason_is_a_sentence(self):
+        self._mark("queue_job")
+        self.platform.status_answer = (200, {"state": "failed", "reason": 7})
+        self.assertEqual(
+            self.Link.store_install_state("queue_job")["message"],
+            "The install did not finish. Press Install to try again.",
+        )
+
+    def test_attaching_keeps_installing_and_asks_every_30_seconds(self):
+        self._mark("queue_job")
+        for _ in range(3):
+            self.assertEqual(
+                self.Link.store_install_state("queue_job"),
+                {"state": "", "pending": True},
+            )
+        self.assertEqual(len(self._status_calls()), 1)
+        self._ask_again("queue_job")
+        self.Link.store_install_state("queue_job")
+        self.assertEqual(len(self._status_calls()), 2)
+
+    def test_an_older_platform_or_no_answer_keeps_polling(self):
+        for answer in (
+            (404, {}),
+            (503, {"status": "store_unavailable"}),
+            (200, {"state": "weird"}),
+            (200, {}),
+        ):
+            self._mark("queue_job", asked_seconds_ago=60)
+            self.platform.answers[platform.STORE_STATUS_PATH] = answer
+            self.assertEqual(
+                self.Link.store_install_state("queue_job"),
+                {"state": "", "pending": True},
+                answer,
+            )
+            self._pending()["queue_job"].unlink()
+        self._mark("queue_job")
+        for error in (requests.ReadTimeout("slow"), requests.ConnectionError("down")):
+            self._ask_again("queue_job", seconds=60)
+            with (
+                patch.object(platform, "call", REAL_CALL),
+                patch.object(platform.requests, "request", side_effect=error),
+            ):
+                self.assertEqual(
+                    self.Link.store_install_state("queue_job"),
+                    {"state": "", "pending": True},
+                )
+        self.assertEqual(self.link.status, "active")
+
+    def test_nothing_under_way_asks_nothing(self):
+        self.Link.store_install_state("queue_job")
+        self.Link.store_install_state("base")
+        self.assertEqual(self._status_calls(), [])
+
+
+@tagged("post_install", "-at_install")
+class TestPendingInItsOwnCursor(TransactionCase):
+    """The marker is written in a transaction of its own, committed at once:
+    an install request that holds its snapshot while the platform works
+    never conflicts with another tab or poll writing a marker meanwhile.
+    Real cursors here, not the test's."""
+
+    MODULES = ("pan_test_one", "pan_test_two")
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(self._clean)
+
+    def _clean(self):
+        with self.registry.cursor() as cr:
+            cr.execute(
+                "DELETE FROM pan_apps_store_pending WHERE module IN %s",
+                [self.MODULES],
+            )
+
+    def _link(self, cr):
+        return api.Environment(cr, SUPERUSER_ID, {})["pan.apps.link"]
+
+    def _snapshot(self, cr):
+        # What an install request has done before it waits on the platform.
+        cr.execute("SELECT count(*) FROM ir_config_parameter")
+
+    def test_a_marker_written_while_an_install_waits(self):
+        with self.registry.cursor() as install, self.registry.cursor() as other:
+            self._snapshot(install)
+            self._snapshot(other)
+            self._link(other)._store_pending_add(self.MODULES[1])
+            other.commit()
+            self._link(install)._store_pending_add(self.MODULES[0])
+            install.commit()
+        with self.registry.cursor() as cr:
+            cr.execute(
+                "SELECT module FROM pan_apps_store_pending WHERE module IN %s "
+                "ORDER BY module",
+                [self.MODULES],
+            )
+            self.assertEqual([row[0] for row in cr.fetchall()], list(self.MODULES))
+
+    def test_two_tabs_mark_the_same_module(self):
+        with self.registry.cursor() as one, self.registry.cursor() as two:
+            self._snapshot(one)
+            self._snapshot(two)
+            self._link(one)._store_pending_add(self.MODULES[0])
+            self._link(two)._store_pending_add(self.MODULES[0])
+            one.commit()
+            two.commit()
+        with self.registry.cursor() as cr:
+            cr.execute(
+                "SELECT count(*) FROM pan_apps_store_pending WHERE module = %s",
+                [self.MODULES[0]],
+            )
+            self.assertEqual(cr.fetchone()[0], 1)

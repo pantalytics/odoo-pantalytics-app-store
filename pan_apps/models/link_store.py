@@ -12,15 +12,17 @@ meanwhile, which takes minutes; the screen polls `store_module_state`), or
 the code is already on the addons path (`local`): then this Odoo installs it
 here and now, as Apps would.
 
-**Installing survives a reload.** While the host installs, the module is
-kept in `PENDING_PARAM` with the time it was asked; the search marks it
-Installing for `PENDING_MINUTES`, and a second Install of it is refused
-here without asking the platform.
+**Installing survives a reload.** While the host installs, the module has
+a row in `pan.apps.store.pending` (store_pending.py); the search marks it
+Installing for `PENDING_MINUTES`. The row is for the screen only: Install
+always asks the platform, whose `busy` refuses a second install. While a
+module is Installing the poll asks the platform how the install goes, at
+most every `STATUS_EVERY` seconds, and a failure ends Installing with the
+platform's reason.
 
 The platform side is `apps/pan_apps_store.py` in odoo-mcp-pro-admin.
 """
 
-import json
 import re
 from datetime import timedelta
 
@@ -52,10 +54,11 @@ REPLAN = {
     "store_confirm": "This app is unreviewed. Tick the box to confirm, then press Install.",
     "store_gone": "This app is no longer in the store. Search again.",
 }
-#: The modules the host is installing: {module: when it was asked, UTC}.
-PENDING_PARAM = "pan_apps.store_installing"
-#: How long a module stays Installing without becoming installed.
-PENDING_MINUTES = 20
+#: While a module is Installing, ask the platform how it goes at most this
+#: often (seconds).
+STATUS_EVERY = 30
+#: At most this much of the platform's reason of a failure reaches the screen.
+MAX_REASON = 300
 INSTALLING = (
     "Installing. Odoo restarts while the app is added, which takes a few "
     "minutes. This page shows Installed when it is done."
@@ -229,8 +232,6 @@ class PanAppsLinkStore(models.Model):
         self._check_admin()
         module = self._store_module(module)
         link = self._store_link()
-        if module in self._store_pending():
-            raise UserError(_(STILL_ADDING))
         try:
             answer = link.store_call(
                 platform.STORE_INSTALL_PATH,
@@ -239,8 +240,8 @@ class PanAppsLinkStore(models.Model):
                 timeout=platform.STORE_INSTALL_TIMEOUT,
             )
         except NoAnswerInTime:
-            # The request went out: the host may be adding the app. Never
-            # offer Install again for it meanwhile.
+            # The request went out: the host may be adding the app. Show
+            # it Installing; a second Install meets the platform's busy.
             self._store_pending_add(module)
             return {"installing": True, "message": _(STILL_ADDING)}
         except StoreRefused as error:
@@ -298,77 +299,87 @@ class PanAppsLinkStore(models.Model):
     # ---- installs under way ---------------------------------------------
 
     @api.model
-    def _store_pending_raw(self):
-        raw = self.env["ir.config_parameter"].sudo().get_param(PENDING_PARAM) or ""
-        try:
-            pending = json.loads(raw) if raw else {}
-        except ValueError:
-            return {}
-        return pending if isinstance(pending, dict) else {}
-
-    @api.model
-    def _store_pending(self):
-        """{module: asked at} of the installs under way: younger than
-        PENDING_MINUTES and not installed yet. Drops the rest."""
-        pending = self._store_pending_raw()
-        if not pending:
-            return {}
-        since = fields.Datetime.now() - timedelta(minutes=PENDING_MINUTES)
-        fresh = {}
-        for module, asked in pending.items():
-            try:
-                when = fields.Datetime.to_datetime(asked)
-            except (TypeError, ValueError):
-                continue
-            if when and when > since:
-                fresh[module] = asked
-        if fresh:
-            installed = (
-                self.env["ir.module.module"]
-                .sudo()
-                .search([("name", "in", list(fresh)), ("state", "=", "installed")])
-                .mapped("name")
-            )
-            for module in installed:
-                fresh.pop(module, None)
-        if fresh != pending:
-            self._store_pending_write(fresh)
-        return fresh
+    def _store_pending(self, modules=None):
+        """{module: row} of the installs under way. Reads only."""
+        return self.env["pan.apps.store.pending"]._fresh(modules)
 
     @api.model
     def _store_pending_add(self, module):
+        """Mark `module` Installing, in a transaction of its own."""
         self._check_admin()
-        pending = self._store_pending()
-        pending[module] = fields.Datetime.to_string(fields.Datetime.now())
-        self._store_pending_write(pending)
-
-    @api.model
-    def _store_pending_write(self, pending):
-        self.env["ir.config_parameter"].sudo().set_param(
-            PENDING_PARAM, json.dumps(pending, sort_keys=True) if pending else False
-        )
+        self.env["pan.apps.store.pending"]._mark(module)
 
     @api.model
     def search_store(self, query="", sources=None):
-        """The search, with the installs under way marked `installing`."""
+        """The search, with the installs under way marked `installing`, and
+        the reason of an install that failed in `failure`."""
         answer = super().search_store(query=query, sources=sources)
         rows = answer.get("results") or []
-        pending = self._store_pending() if rows else {}
+        pending = self._store_pending([row["module"] for row in rows]) if rows else {}
         for row in rows:
-            row["installing"] = row["module"] in pending and not row["installed"]
+            asked = pending.get(row["module"])
+            row["installing"] = (
+                bool(asked and not asked.failure) and not row["installed"]
+            )
+            # The platform said the install failed: the row says why.
+            row["failure"] = (asked.failure or "") if asked else ""
         return answer
 
     @api.model
     def store_install_state(self, module):
         """What the screen polls while the host installs `module`: its state
         on this Odoo, and whether an install of it is still under way here
-        (asked, and not given up on)."""
+        (asked, and not given up on). When the platform says the install
+        failed: {"state": "failed", "pending": False, "message": ...}, and
+        the module is no longer Installing, in every tab."""
         self._check_admin()
         module = self._store_module(module)
-        return {
-            "state": self._store_state(module),
-            "pending": module in self._store_pending(),
-        }
+        state = self._store_state(module)
+        row = self._store_pending([module]).get(module)
+        if not row:
+            return {"state": state, "pending": False}
+        failed = row.failure or self._store_failed(row)
+        if failed:
+            if not row.failure:
+                self.env["pan.apps.store.pending"]._fail(module, failed)
+            return {"state": "failed", "pending": False, "message": failed}
+        return {"state": state, "pending": True}
+
+    @api.model
+    def _store_failed(self, row):
+        """The sentence of the platform's failed install of `row.module`,
+        or None: not failed, asked too recently, or no answer. An older
+        platform without the status route, a refusal or no answer only
+        means: keep waiting."""
+        now = fields.Datetime.now()
+        if row.status_asked and row.status_asked > now - timedelta(
+            seconds=STATUS_EVERY
+        ):
+            return None
+        link = self.current()
+        key = link.sudo().key
+        if link.status != "active" or not key or self.is_copy():
+            return None
+        if not self.env["pan.apps.store.pending"]._claim_ask(row.module, STATUS_EVERY):
+            return None  # another tab asks right now
+        try:
+            code, answer = link._call(
+                platform.STORE_STATUS_PATH,
+                {"db_uuid": self._db_uuid(), "module": row.module},
+                key=key,
+                method="GET",
+                timeout=platform.STORE_STATUS_TIMEOUT,
+            )
+        except UserError:
+            return None
+        if code != 200 or answer.get("state") != "failed":
+            return None
+        reason = _text(answer.get("reason"))[:MAX_REASON].rstrip(" .")
+        if reason:
+            return _(
+                "The install did not finish: %s. Press Install to try again.", reason
+            )
+        return _("The install did not finish. Press Install to try again.")
 
     @api.model
     def store_module_state(self, module):

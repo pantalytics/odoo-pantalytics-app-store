@@ -47,10 +47,15 @@ SEARCH_PATH = "/api/v1/apps/search"
 # blockers), and the install itself, on an Odoo Pantalytics hosts.
 STORE_PLAN_PATH = "/api/v1/apps/store/plan"
 STORE_INSTALL_PATH = "/api/v1/apps/store/install"
+# How the host's install of one module goes (GET): attaching, failed, done
+# or none, with the reason of a failure.
+STORE_STATUS_PATH = "/api/v1/apps/store/status"
 TIMEOUT = 20
 # The install waits for the host to attach the code: longer than any other
 # call.
 STORE_INSTALL_TIMEOUT = 90
+# The screen polls while it waits: a slow answer only delays the next look.
+STORE_STATUS_TIMEOUT = 10
 #: What a person reads when Pantalytics could not be reached or did not
 #: answer in time. What went wrong is in the log, never on the screen.
 NO_ANSWER = "Pantalytics could not be reached. Try again in a few minutes."

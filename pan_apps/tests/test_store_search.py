@@ -13,7 +13,7 @@ from odoo.tests import HttpCase, tagged
 
 from ..models import platform
 from ..models.link import REFUSALS, SEARCH_CONNECT
-from ..models.link_store import PENDING_PARAM, REPLAN, STORE_REFUSALS
+from ..models.link_store import REPLAN, STORE_REFUSALS
 from .test_pan_apps import KEY, FakePlatform, PanAppsCase
 
 
@@ -63,6 +63,8 @@ class SearchPlatform(FakePlatform):
         # as an older platform does.
         self.can_install = None
         self.install_answer = {"status": "ok", "installing": True}
+        # How the host's install goes (the status route).
+        self.status_answer = (200, {"state": "attaching", "reason": ""})
 
     def plan(self, module):
         return {
@@ -95,6 +97,7 @@ class SearchPlatform(FakePlatform):
             platform.SEARCH_PATH,
             platform.STORE_PLAN_PATH,
             platform.STORE_INSTALL_PATH,
+            platform.STORE_STATUS_PATH,
         )
         if path not in stored or path in self.answers:
             return super().__call__(path, body, key=key, method=method)
@@ -103,6 +106,8 @@ class SearchPlatform(FakePlatform):
             return 200, self.plan(body["module"])
         if path == platform.STORE_INSTALL_PATH:
             return 200, self.install_answer
+        if path == platform.STORE_STATUS_PATH:
+            return self.status_answer
         answer = {"results": self.found.get(body["q"], self.found[""])}
         if self.can_install is not None:
             answer["can_install"] = self.can_install
@@ -264,6 +269,9 @@ class TestStoreInstall(PanAppsCase):
 
     def setUp(self):
         super().setUp()
+        # The marker of an install under way is written in a cursor of its
+        # own: here that cursor wraps the test's, so nothing is committed.
+        self.registry_enter_test_mode()
         _stand_in(self)
 
     def _module_class(self):
@@ -443,7 +451,6 @@ class TestStoreInstall(PanAppsCase):
                 KEY,
             ),
         )
-        self.params.set_param(PENDING_PARAM, False)
         self.Link.store_install("queue_job", unreviewed_ok="yes")
         self.assertIs(self.platform.calls[-1][2]["unreviewed_ok"], False)
 
