@@ -93,6 +93,17 @@ REFUSALS = {
 }
 
 
+#: What Find more apps says on an Odoo that is not connected.
+SEARCH_CONNECT = (
+    "Connect this Odoo to Pantalytics first to search the store: "
+    "Settings, Pantalytics Apps."
+)
+#: The panel's page of Odoo instances: install happens there for now.
+PANEL_PATH = "/admin/instances"
+#: Results one search asks for, the platform's most.
+SEARCH_LIMIT = 50
+
+
 class PanAppsLink(models.Model):
     _name = "pan.apps.link"
     _description = "Pantalytics Apps connection"
@@ -296,6 +307,97 @@ class PanAppsLink(models.Model):
             or _("Pantalytics answered HTTP %s.", code)
         )
         raise UserError(_(message))
+
+    # ---- the open store --------------------------------------------------
+
+    @api.model
+    def search_store(self, query="", sources=None):
+        """Search the open store: any module, from any source, for this Odoo's
+        series (Apps > Find more apps). Returns {"results": [...], "message":
+        ""}; a refusal or no answer is the message, never an error, so the
+        screen can show it next to the search box."""
+        self._check_admin()
+        link = self.current()
+        if not link or link.status != "active":
+            return {"results": [], "message": _(SEARCH_CONNECT), "connect": True}
+        if self.is_copy():
+            return {"results": [], "message": _(REFUSALS["staging"])}
+        ask = {
+            "series": release.major_version,
+            "q": (query or "").strip()[:200],
+            "limit": SEARCH_LIMIT,
+        }
+        if sources:
+            ask["source"] = [s for s in sources if isinstance(s, str)][:8]
+        try:
+            # A refusal can mark the link invalid; the savepoint keeps that
+            # as it is for every other call, undone with the refusal.
+            with self.env.cr.savepoint():
+                answer = link.store_call(platform.SEARCH_PATH, ask, method="GET")
+        except UserError as error:
+            return {"results": [], "message": str(error.args[0])}
+        rows = answer.get("results") if isinstance(answer, dict) else None
+        if not isinstance(rows, list):
+            return {
+                "results": [],
+                "message": _(
+                    "Pantalytics sent an answer this Odoo cannot read. Try again in a minute."
+                ),
+            }
+        results = [self._search_result(row) for row in rows if isinstance(row, dict)]
+        results = [row for row in results if row["module"]]
+        installed = set(
+            self.env["ir.module.module"]
+            .sudo()
+            .search(
+                [
+                    ("name", "in", [row["module"] for row in results]),
+                    ("state", "=", "installed"),
+                ]
+            )
+            .mapped("name")
+        )
+        for row in results:
+            row["installed"] = row["module"] in installed
+        return {"results": results, "message": "", "panel_url": self._panel_url()}
+
+    @api.model
+    def _panel_url(self):
+        """The Pantalytics panel's list of Odoo instances, where Add app
+        installs a module the store found."""
+        try:
+            return platform.server_url() + PANEL_PATH
+        except platform.PlatformError:
+            return platform.SERVER_URL + PANEL_PATH
+
+    @api.model
+    def _search_result(self, row):
+        """One result as the screen shows it: text only, and a link only to
+        a web page."""
+
+        def text(name):
+            value = row.get(name)
+            return value.strip() if isinstance(value, str) else ""
+
+        url = text("url")
+        if not url.startswith(("https://", "http://")):
+            url = ""
+        return {
+            "module": text("module"),
+            "name": text("name") or text("module"),
+            "summary": text("summary"),
+            "author": text("author"),
+            "source": text("source"),
+            "label": text("label"),
+            "recommended": row.get("recommended") is True,
+            "license": text("license"),
+            "version": text("version"),
+            "price": text("price"),
+            "url": url,
+            "status": text("status"),
+            "installable": row.get("installable") is True,
+            "note": text("note"),
+        }
 
     # ---- heartbeat -----------------------------------------------------
 
