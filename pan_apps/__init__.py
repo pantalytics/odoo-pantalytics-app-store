@@ -36,14 +36,23 @@ def _at_load():
 
 # Odoo's own icon for the Apps tile, as base declares it.
 APPS_ICON = "base,static/description/modules.png"
+# Odoo's own text when Apps finds nothing, as base declares it.
+APPS_HELP = (
+    '<p class="o_view_nocontent_empty_folder">No module found!</p>'
+    "<p>You should try other search criteria.</p>"
+)
 
 
 def uninstall_hook(env):
-    """Give the Apps tile Odoo's icon back: base's menu keeps the value
-    this module wrote, and its file leaves with the module."""
+    """Give the Apps tile Odoo's icon back, and Apps its own text when a
+    search finds nothing: base's records keep the values this module
+    wrote, and the icon and Find more apps leave with the module."""
     menu = env.ref("base.menu_management", raise_if_not_found=False)
     if menu and (menu.web_icon or "").startswith("pan_apps,"):
         menu.web_icon = APPS_ICON
+    apps = env.ref("base.open_module_tree", raise_if_not_found=False)
+    if apps and "o_pan_apps_find_more" in (apps.help or ""):
+        apps.help = APPS_HELP
 
 
 _at_load()
