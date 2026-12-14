@@ -34,4 +34,16 @@ def _at_load():
         _logger.exception("[Apps] could not check for an interrupted swap")
 
 
+# Odoo's own icon for the Apps tile, as base declares it.
+APPS_ICON = "base,static/description/modules.png"
+
+
+def uninstall_hook(env):
+    """Give the Apps tile Odoo's icon back: base's menu keeps the value
+    this module wrote, and its file leaves with the module."""
+    menu = env.ref("base.menu_management", raise_if_not_found=False)
+    if menu and (menu.web_icon or "").startswith("pan_apps,"):
+        menu.web_icon = APPS_ICON
+
+
 _at_load()
