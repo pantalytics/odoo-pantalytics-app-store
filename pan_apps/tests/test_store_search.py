@@ -175,7 +175,7 @@ class TestStoreSearch(PanAppsCase):
             {
                 "name": "Clerk",
                 "login": "pan_clerk",
-                "group_ids": [(6, 0, [self.env.ref("base.group_user").id])],
+                "groups_id": [(6, 0, [self.env.ref("base.group_user").id])],
             }
         )
         with self.assertRaises(AccessError):
