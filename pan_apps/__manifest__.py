@@ -23,6 +23,7 @@
         ],
         "web.assets_tests": ["pan_apps/static/tests/tours/*"],
     },
+    "uninstall_hook": "uninstall_hook",
     "installable": True,
     "application": False,
 }
