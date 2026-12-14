@@ -41,6 +41,8 @@ IDEAS_LIST_PATH = "/api/v1/apps/ideas/list"
 IDEAS_GET_PATH = "/api/v1/apps/ideas/get"
 IDEAS_PROPOSE_PATH = "/api/v1/apps/ideas/propose"
 IDEAS_VOTE_PATH = "/api/v1/apps/ideas/vote"
+# The open store: any module, from any source (GET, the fields in the query).
+SEARCH_PATH = "/api/v1/apps/search"
 TIMEOUT = 20
 
 
@@ -90,13 +92,16 @@ def public_key():
 
 def call(path, body, key=None, method="POST", timeout=TIMEOUT):
     """(status code, JSON body) of one call. Never follows a redirect: the
-    key goes to the platform's address and nowhere else."""
+    key goes to the platform's address and nowhere else. A GET has no body:
+    its fields travel in the query string."""
     headers = {"Authorization": f"Bearer {key}"} if key else {}
+    get = method == "GET"
     try:
         response = requests.request(
             method,
             server_url() + path,
-            json=body,
+            json=None if get else body,
+            params=body if get else None,
             headers=headers,
             timeout=timeout,
             allow_redirects=False,
