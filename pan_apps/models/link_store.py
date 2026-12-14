@@ -338,10 +338,22 @@ class PanAppsLinkStore(models.Model):
         row = self._store_pending([module]).get(module)
         if not row:
             return {"state": state, "pending": False}
+        started = row.started
         failed = row.failure or self._store_failed(row)
         if failed:
-            if not row.failure:
-                self.env["pan.apps.store.pending"]._fail(module, failed)
+            noted = (
+                None
+                if row.failure
+                else self.env["pan.apps.store.pending"]._fail(module, failed, started)
+            )
+            if noted == 0:
+                # Install was pressed again meanwhile, or another tab noted
+                # the failure first.
+                fresh = self._store_pending([module]).get(module)
+                if fresh and fresh.failure:
+                    failed = fresh.failure
+                else:
+                    return {"state": state, "pending": True}
             return {"state": "failed", "pending": False, "message": failed}
         return {"state": state, "pending": True}
 

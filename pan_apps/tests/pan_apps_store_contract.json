@@ -162,5 +162,33 @@
     "store_unavailable": 503,
     "too_soon": 429,
     "wrong_database": 403
+  },
+  "status_none": {
+    "http": 200,
+    "body": {
+      "state": "none",
+      "reason": ""
+    }
+  },
+  "status_attaching": {
+    "http": 200,
+    "body": {
+      "state": "attaching",
+      "reason": ""
+    }
+  },
+  "status_failed": {
+    "http": 200,
+    "body": {
+      "state": "failed",
+      "reason": "The server could not add the app."
+    }
+  },
+  "status_done": {
+    "http": 200,
+    "body": {
+      "state": "done",
+      "reason": ""
+    }
   }
 }

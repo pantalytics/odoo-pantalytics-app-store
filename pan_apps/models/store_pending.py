@@ -147,15 +147,18 @@ class PanAppsStorePending(models.Model):
         return bool(count)
 
     @api.model
-    def _fail(self, module, sentence):
-        """The install of `module` failed: no longer Installing, and every
-        tab says why."""
+    def _fail(self, module, sentence, started):
+        """The install of `module` that began at `started` failed: no longer
+        Installing, and every tab says why. Truthy when noted; falsy when
+        an Install pressed since began a new attempt, which this failure
+        is not about, or another request noted it first."""
         return self._apart(
             f"note the failed install of {module}",
             [
                 (
-                    "UPDATE pan_apps_store_pending SET failure = %s WHERE module = %s",
-                    [sentence, module],
+                    """UPDATE pan_apps_store_pending SET failure = %s
+                        WHERE module = %s AND started = %s AND failure IS NULL""",
+                    [sentence, module, started],
                 )
             ],
         )

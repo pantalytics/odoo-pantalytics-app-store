@@ -422,6 +422,26 @@ class TestContract(StoreCase):
             action = self.Link.store_install("crm")
         self.assertEqual(action["tag"], "reload")
 
+    def test_status(self):
+        """Every state the platform's status route answers: only `failed`
+        ends Installing, with the platform's reason."""
+        expected = {
+            "status_none": {"state": "", "pending": True},
+            "status_attaching": {"state": "", "pending": True},
+            "status_done": {"state": "", "pending": True},
+            "status_failed": {
+                "state": "failed",
+                "pending": False,
+                "message": "The install did not finish: The server could not "
+                "add the app. Press Install to try again.",
+            },
+        }
+        for name, state in expected.items():
+            self._mark("queue_job", asked_seconds_ago=60)
+            self._answer(platform.STORE_STATUS_PATH, name)
+            self.assertEqual(self.Link.store_install_state("queue_job"), state, name)
+            self._pending()["queue_job"].unlink()
+
 
 @tagged("post_install", "-at_install")
 class TestInstallState(StoreCase):
@@ -512,6 +532,20 @@ class TestInstallStatus(StoreCase):
             self.Link.store_install_state("queue_job"), {"state": "", "pending": True}
         )
         self.assertEqual(self._status_calls(), [])
+
+    def test_a_failure_of_an_earlier_attempt_spares_a_new_install(self):
+        """Install pressed again while the platform was asked about the
+        attempt before: that answer's failure is not written on the new
+        attempt."""
+        self._mark("queue_job", minutes_ago=2, asked_seconds_ago=60)
+        earlier = self._pending()["queue_job"].started
+        pending = self.env["pan.apps.store.pending"]
+        pending._mark("queue_job")
+        self.assertFalse(pending._fail("queue_job", "Old.", earlier))
+        row = self._pending()["queue_job"]
+        self.assertFalse(row.failure)
+        self.assertTrue(pending._fail("queue_job", "New.", row.started))
+        self.assertEqual(self._pending()["queue_job"].failure, "New.")
 
     def test_a_copy_asks_nothing(self):
         self._mark("queue_job")
