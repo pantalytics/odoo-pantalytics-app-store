@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Apps > Ideas in a real Odoo: the list read from the platform, Propose
 with the similar round trip, Vote and the sentence a refusal shows, and a
 copy that reads and never writes.
