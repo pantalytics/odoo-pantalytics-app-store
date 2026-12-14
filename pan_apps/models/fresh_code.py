@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Every Odoo process loads the code now on disk when it builds a registry.
 
 With workers, the process that installs or updates an app is one of many.

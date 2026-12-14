@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Self-hosted: an app installed from its code on GitHub.
 
 GitHub is stood in for at `requests.get` with archives built here, Odoo's

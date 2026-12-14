@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 # Put in front of every step: `cat _prelude.py <step>.py | odoo shell -d e2e`.
 # `env` is the shell's. A step ends with done(), which commits and prints
 # the marker the script looks for; anything else is a failure.
