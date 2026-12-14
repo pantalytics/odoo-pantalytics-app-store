@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """An app's page in Apps, the way an app store shows it.
 
 Click an app and you see what it does, how it is rated, how often it was

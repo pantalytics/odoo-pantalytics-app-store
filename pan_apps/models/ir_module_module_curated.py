@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Apps shows apps, not every module.
 
 Odoo's Apps lists every module it knows: technical modules without an icon,

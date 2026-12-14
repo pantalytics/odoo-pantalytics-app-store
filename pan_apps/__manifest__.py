@@ -5,7 +5,7 @@
     "category": "Hidden",
     "author": "Pantalytics",
     "website": "https://pantalytics.com",
-    "license": "AGPL-3",
+    "license": "LGPL-3",
     "depends": ["base", "web", "base_setup", "base_import_module"],
     "external_dependencies": {"python": ["cryptography", "requests"]},
     "data": [
