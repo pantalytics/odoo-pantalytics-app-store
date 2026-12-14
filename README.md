@@ -16,7 +16,8 @@ label (Pantalytics, Reviewed, OCA or Unreviewed), licence and price.
 Modules already on this Odoo are marked Installed. On an Odoo hosted by
 Pantalytics, Install there shows what the app takes (the repositories it
 adds and the modules it installs) and installs it; an unreviewed app asks
-you to confirm first. Elsewhere, install from the Pantalytics panel (your
+you to confirm first. While the host adds the app, its row shows
+Installing, also after a reload. Elsewhere, install from the Pantalytics panel (your
 Odoo instance, Apps, Add app). It needs a connected Odoo.
 
 Apps > Ideas is where your workspace proposes features for the apps every

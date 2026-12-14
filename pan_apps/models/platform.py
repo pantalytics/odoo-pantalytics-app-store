@@ -48,11 +48,22 @@ SEARCH_PATH = "/api/v1/apps/search"
 STORE_PLAN_PATH = "/api/v1/apps/store/plan"
 STORE_INSTALL_PATH = "/api/v1/apps/store/install"
 TIMEOUT = 20
+# The install waits for the host to attach the code: longer than any other
+# call.
+STORE_INSTALL_TIMEOUT = 90
+#: What a person reads when Pantalytics could not be reached or did not
+#: answer in time. What went wrong is in the log, never on the screen.
+NO_ANSWER = "Pantalytics could not be reached. Try again in a few minutes."
 
 
 class PlatformError(Exception):
     """The platform could not be asked: a wrong stand-in address, or no
     answer at all. The text says which, for the person reading Settings."""
+
+
+class PlatformTimeout(PlatformError):
+    """The request went out but no answer came in time: the platform may
+    be doing what it was asked."""
 
 
 def _local(host):
@@ -110,8 +121,12 @@ def call(path, body, key=None, method="POST", timeout=TIMEOUT):
             timeout=timeout,
             allow_redirects=False,
         )
+    except requests.ReadTimeout as error:
+        _logger.warning("[Apps] no answer in %ss from %s: %s", timeout, path, error)
+        raise PlatformTimeout(NO_ANSWER) from error
     except requests.RequestException as error:
-        raise PlatformError(f"Pantalytics did not answer: {error}") from error
+        _logger.warning("[Apps] could not reach %s: %s", path, error)
+        raise PlatformError(NO_ANSWER) from error
     try:
         answer = response.json()
     except ValueError:

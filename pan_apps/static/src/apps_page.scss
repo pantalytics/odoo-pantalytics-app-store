@@ -46,3 +46,12 @@
         .btn { margin-left: auto; }
     }
 }
+
+// Find more apps: the Install dialog cannot be closed while the install
+// request is out (LockableDialog); its close buttons look it.
+.o_pan_store_locked .modal-header {
+    .btn-close, .oi-arrow-left {
+        pointer-events: none;
+        opacity: .25;
+    }
+}

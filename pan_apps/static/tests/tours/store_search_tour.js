@@ -18,6 +18,7 @@ registry.category("web_tour.tours").add("pan_apps_store_search", {
 registry.category("web_tour.tours").add("pan_apps_store_install", {
     steps: () => [
         { trigger: ".o_pan_store_search input.o_pan_store_query" },
+        { trigger: ".o_pan_store_result:contains(Mail Pro) .o_pan_store_installed" },
         { trigger: ".o_pan_store_search:not(:has(.o_pan_store_panel_hint))" },
         { trigger: "input.o_pan_store_query", run: "edit queue" },
         {
@@ -25,8 +26,12 @@ registry.category("web_tour.tours").add("pan_apps_store_install", {
             run: "click",
         },
         { trigger: ".modal .o_pan_store_adds:contains(OCA/queue):contains(19.0)" },
+        { trigger: ".modal-title:contains(Install Job Queue)" },
         { trigger: ".modal .o_pan_store_modules:contains(queue_job)" },
-        { trigger: ".modal button.o_pan_store_confirm[disabled]" },
+        { trigger: ".modal .o_pan_store_unreviewed:contains(OCA/queue)" },
+        // Install before the box: the box asks to be ticked, nothing is sent.
+        { trigger: ".modal button.o_pan_store_confirm", run: "click" },
+        { trigger: ".modal .o_pan_store_understood_needed" },
         { trigger: ".modal input.o_pan_store_understood", run: "check" },
         { trigger: ".modal button.o_pan_store_confirm:not([disabled])", run: "click" },
         { trigger: "body:not(:has(.modal))" },

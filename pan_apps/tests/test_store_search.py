@@ -13,7 +13,7 @@ from odoo.tests import HttpCase, tagged
 
 from ..models import platform
 from ..models.link import REFUSALS, SEARCH_CONNECT
-from ..models.link_store import STORE_REFUSALS
+from ..models.link_store import PENDING_PARAM, REPLAN, STORE_REFUSALS
 from .test_pan_apps import KEY, FakePlatform, PanAppsCase
 
 
@@ -223,11 +223,11 @@ class TestStoreSearch(PanAppsCase):
         self._connect()
 
         def down(*args, **kwargs):
-            raise platform.PlatformError("Pantalytics did not answer: timeout")
+            raise platform.PlatformError(platform.NO_ANSWER)
 
         with patch("odoo.addons.pan_apps.models.platform.call", down):
             got = self.Link.search_store("queue")
-        self.assertEqual(got["message"], "Pantalytics did not answer: timeout")
+        self.assertEqual(got["message"], platform.NO_ANSWER)
 
     def test_a_copy_asks_nothing(self):
         self._connect()
@@ -398,6 +398,13 @@ class TestStoreInstall(PanAppsCase):
             (500, {}, "Pantalytics answered HTTP 500."),
         )
         for code, answer, sentence in cases:
+            if answer.get("status") in REPLAN:
+                # The install answers these with a fresh plan (test_store_robust).
+                self.platform.answers[platform.STORE_PLAN_PATH] = (code, answer)
+                with self.assertRaises(UserError) as caught:
+                    self.Link.store_plan("queue_job")
+                self.assertEqual(caught.exception.args[0], sentence)
+                continue
             for path, call in (
                 (platform.STORE_PLAN_PATH, lambda: self.Link.store_plan("queue_job")),
                 (
@@ -436,6 +443,7 @@ class TestStoreInstall(PanAppsCase):
                 KEY,
             ),
         )
+        self.params.set_param(PENDING_PARAM, False)
         self.Link.store_install("queue_job", unreviewed_ok="yes")
         self.assertIs(self.platform.calls[-1][2]["unreviewed_ok"], False)
 
@@ -454,7 +462,8 @@ class TestStoreInstall(PanAppsCase):
             patch.object(Module, "button_immediate_install", install),
         ):
             action = self.Link.store_install("crm")
-        update_list.assert_called_once()
+        # Odoo knows crm: no Update Apps List (test_store_robust).
+        update_list.assert_not_called()
         self.assertEqual(done, [["crm"]])
         self.assertEqual(action["tag"], "reload")
 
@@ -465,7 +474,7 @@ class TestStoreInstall(PanAppsCase):
         with (
             patch.object(Module, "update_list", autospec=True),
             patch.object(Module, "button_immediate_install") as install,
-            self.assertRaisesRegex(UserError, "cannot find the module"),
+            self.assertRaisesRegex(UserError, "still being added"),
         ):
             self.Link.store_install("pan_no_such_module")
         install.assert_not_called()
@@ -539,3 +548,5 @@ class TestStoreSearchTour(HttpCase):
             ),
             self.platform.calls,
         )
+        # The first Install, before the box was ticked, sent nothing.
+        self.assertEqual(self.platform.paths().count(platform.STORE_INSTALL_PATH), 1)

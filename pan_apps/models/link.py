@@ -89,9 +89,32 @@ REFUSALS = {
     "busy": "Something is already under way for this app. Wait for it to finish.",
     "too_soon": "Too many requests at once. Try again in a few seconds.",
     "wrong_database": "The connection to Pantalytics belongs to another database. Connect again in Settings.",
+    "store_unavailable": "The store is not available right now. Try again in a few minutes.",
     "revoked": "Pantalytics disconnected this Odoo. Connect again in Settings.",
     "invalid": "Pantalytics no longer recognises this Odoo. Connect again in Settings.",
 }
+
+
+#: A search is not about one app: its own sentences for these refusals.
+SEARCH_REFUSALS = {
+    "busy": "Pantalytics is busy with this Odoo right now. Try again in a minute.",
+    "limited": "Too many searches in the last hour. Try again later.",
+    "bad_request": "Pantalytics could not read the search. Reload the page and try again.",
+}
+
+
+class StoreRefused(UserError):
+    """The platform refused a store call. `status` is its code, for a
+    caller that handles some refusals itself."""
+
+    def __init__(self, message, status=""):
+        super().__init__(message)
+        self.status = status
+
+
+class NoAnswerInTime(UserError):
+    """The request reached Pantalytics but no answer came in time: it may
+    be doing what it was asked."""
 
 
 #: What Find more apps says on an Odoo that is not connected.
@@ -272,18 +295,28 @@ class PanAppsLink(models.Model):
     # ---- calls ---------------------------------------------------------
 
     @api.model
-    def _call(self, path, body, key=None, method="POST"):
+    def _call(self, path, body, key=None, method="POST", timeout=platform.TIMEOUT):
         try:
-            return platform.call(path, body, key=key, method=method)
+            return platform.call(path, body, key=key, method=method, timeout=timeout)
+        except platform.PlatformTimeout as error:
+            raise NoAnswerInTime(str(error)) from error
         except platform.PlatformError as error:
             raise UserError(str(error)) from error
 
-    def store_call(self, path, body, method="POST", refusals=None, quiet=()):
+    def store_call(
+        self,
+        path,
+        body,
+        method="POST",
+        refusals=None,
+        quiet=(),
+        timeout=platform.TIMEOUT,
+    ):
         """One call of the store routes with this database's key. Returns
         the answer, or raises UserError with what the refusal means:
         `refusals` first (a screen's own sentences), then REFUSALS. A status
         in `quiet` is a state the caller handles, not a failure: it returns
-        None."""
+        None. A refusal raises StoreRefused, which carries its status."""
         self.ensure_one()
         key = self.sudo().key
         if self.status != "active" or not key:
@@ -291,7 +324,11 @@ class PanAppsLink(models.Model):
                 _("Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps.")
             )
         code, answer = self._call(
-            path, {"db_uuid": self._db_uuid(), **body}, key=key, method=method
+            path,
+            {"db_uuid": self._db_uuid(), **body},
+            key=key,
+            method=method,
+            timeout=timeout,
         )
         if code == 200:
             return answer
@@ -309,7 +346,7 @@ class PanAppsLink(models.Model):
             or REFUSALS.get(status)
             or _("Pantalytics answered HTTP %s.", code)
         )
-        raise UserError(_(message))
+        raise StoreRefused(_(message), status)
 
     # ---- the open store --------------------------------------------------
 
@@ -336,7 +373,9 @@ class PanAppsLink(models.Model):
             # A refusal can mark the link invalid; the savepoint keeps that
             # as it is for every other call, undone with the refusal.
             with self.env.cr.savepoint():
-                answer = link.store_call(platform.SEARCH_PATH, ask, method="GET")
+                answer = link.store_call(
+                    platform.SEARCH_PATH, ask, method="GET", refusals=SEARCH_REFUSALS
+                )
         except UserError as error:
             return {"results": [], "message": str(error.args[0])}
         rows = answer.get("results") if isinstance(answer, dict) else None
@@ -404,9 +443,11 @@ class PanAppsLink(models.Model):
             "version": text("version"),
             "price": price,
             # Not installed from Find more apps: a paid app needs its plan.
-            # A price of 0, in any currency, is free; the plan has the
-            # platform's own word on it.
-            "paid": row.get("paid") is True or bool(re.search(r"[1-9]", price)),
+            # The platform's own word when it says; an older platform does
+            # not, and then a price of 0, in any currency, is free.
+            "paid": row.get("paid") is True
+            if "paid" in row
+            else bool(re.search(r"[1-9]", price)),
             "url": url,
             "status": text("status"),
             "installable": row.get("installable") is True,
