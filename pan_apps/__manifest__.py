@@ -9,7 +9,7 @@
     "depends": ["base", "web", "base_setup", "base_import_module"],
     "external_dependencies": {"python": ["cryptography", "requests"]},
     "data": [
-        "security/ir.model.access.csv",
+        "security/ir.access.csv",
         "data/data.xml",
         "views/ir_module_module_views.xml",
         "views/res_config_settings_views.xml",

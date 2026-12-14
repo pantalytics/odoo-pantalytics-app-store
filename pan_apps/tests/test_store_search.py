@@ -165,7 +165,7 @@ class TestStoreSearch(PanAppsCase):
 
     def test_a_copy_asks_nothing(self):
         self._connect()
-        self.params.set_param("database.is_neutralized", "1")
+        self.params.set_bool("database.is_neutralized", True)
         got = self.Link.search_store("queue")
         self.assertEqual(got["message"], REFUSALS["staging"])
         self.assertNotIn(platform.SEARCH_PATH, self.platform.paths())
