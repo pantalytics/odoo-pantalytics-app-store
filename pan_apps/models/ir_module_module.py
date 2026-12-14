@@ -78,8 +78,10 @@ class IrModuleModule(models.Model):
     pan_updating = fields.Boolean(readonly=True, copy=False)
     # Where the app's code is, per series (the catalog's `source`), and
     # whether it needs a plan.
-    pan_source = fields.Json(readonly=True, copy=False)
-    pan_paid = fields.Boolean(readonly=True, copy=False)
+    # prefetch=False: a database that missed its -u lacks these columns, and
+    # every read of a module (Mail Pro reads installed_version) would fail.
+    pan_source = fields.Json(readonly=True, copy=False, prefetch=False)
+    pan_paid = fields.Boolean(readonly=True, copy=False, prefetch=False)
     # Apps' side panel lists these under APPS; ours come first.
     module_type = fields.Selection(
         selection_add=[("pantalytics", "Pantalytics Apps"), ("official",)],
