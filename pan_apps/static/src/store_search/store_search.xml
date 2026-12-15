@@ -8,7 +8,7 @@
                     <span class="input-group-text"><i class="fa fa-search" aria-hidden="true"/></span>
                     <input type="search" class="form-control o_pan_store_query"
                            aria-label="Search apps"
-                           placeholder="Search OCA, apps.odoo.com and Pantalytics apps"
+                           placeholder="Search apps"
                            t-att-value="state.query" t-on-input="onInput" t-on-keydown="onKeydown"
                            autofocus="autofocus"/>
                     <span t-if="state.loading" class="input-group-text"><i class="fa fa-circle-o-notch fa-spin" aria-hidden="true"/></span>

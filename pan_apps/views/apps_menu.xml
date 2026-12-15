@@ -11,7 +11,7 @@
         <field name="help" type="html">
             <p class="o_view_nocontent_empty_folder">No app here matches your search.</p>
             <p><a href="/odoo/action-pan_apps.action_pan_apps_store_search" class="btn btn-primary o_pan_apps_find_more">Find more apps</a></p>
-            <p>Search OCA, apps.odoo.com and Pantalytics apps for this Odoo.</p>
+            <p>Search Pantalytics apps, the apps we reviewed and your own repositories.</p>
         </field>
     </record>
     <!-- The Apps tile on the home screen wears the store's icon: Apps is our
