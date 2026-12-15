@@ -60,8 +60,17 @@ is not the catalog's for this series shows Update. With Automatic updates
 on, the cron runs it: the same download and swap, then the module upgrade,
 the old code back when it fails.
 
-**Several databases, one folder.** The databases of a server share
-`<data_dir>/addons/<series>`. Each database keeps the commit it installed
+**Only a data_dir of its own.** Every Odoo with this data_dir has
+`<data_dir>/addons/<series>` first on its addons path, so code placed there
+replaces theirs at their next restart, without an upgrade, also when theirs
+comes from git. An install or update is refused, before anything is written,
+when another database uses the data_dir (`other_databases`) or when that
+cannot be told (`_pan_refuse_when_shared`); the hosted path then leaves the
+copies there too. A folder per database is no way out: the addons path
+belongs to the process, and Odoo needs it before `pan_apps` loads.
+
+**Code another database changed.** An older `pan_apps` did install in a
+shared folder, and a database can join a data_dir later. Each database keeps the commit it installed
 or upgraded each of our modules at (`pan_apps.db_commit.<module>`). When
 the commit on disk is another one, another database updated the shared
 code: the cron upgrades this database's modules to it, whatever its
@@ -79,6 +88,7 @@ random id of this database, the app, its version and the series. Settings
 has the off switch (`pan_apps.anonymous_usage`).
 """
 
+import contextlib
 import importlib
 import json
 import logging
@@ -92,6 +102,8 @@ import odoo
 from odoo import SUPERUSER_ID, _, api, models, release, tools
 from odoo.exceptions import UserError
 from odoo.modules.module import Manifest, adapt_version
+from odoo.service.server import cron_database_list
+from odoo.sql_db import connection_info_for
 
 from . import fresh_code, platform, self_install
 
@@ -115,6 +127,8 @@ INTERRUPTED_STATES = ("to install", "to upgrade")
 # restart): its queue entry stays.
 PENDING = "pending"
 PING_TIMEOUT = 5
+# What `other_databases` raises when it cannot tell.
+CANNOT_TELL = (OSError, LookupError, psycopg2.Error)
 ODOO_SH_PATHS = ("/home/odoo/src/odoo", "/home/odoo/data")
 CONNECT_MESSAGE = "Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps."
 MODULE_OPERATIONS = ("to install", "to upgrade", "to remove")
@@ -143,6 +157,47 @@ def on_odoo_sh():
     if os.environ.get("ODOO_STAGE"):
         return True
     return all(os.path.isdir(path) for path in ODOO_SH_PATHS)
+
+
+def served_databases(cr):
+    """The other Odoo databases this process runs: `db_name`, else every
+    database of its PostgreSQL user (as Odoo's cron does). They load the
+    code this one does, whether they have a filestore or not. Raises one of
+    CANNOT_TELL when they cannot be listed or read."""
+    listed = cron_database_list()
+    if cr.dbname not in listed:
+        # Odoo answers an empty list when the listing failed.
+        raise LookupError("Odoo does not list its own database")
+    names = [name for name in listed if name != cr.dbname]
+    if not names:
+        return []
+    cr.execute(
+        "SELECT datname FROM pg_database WHERE datname = ANY(%s) ORDER BY datname",
+        [names],
+    )
+    found = []
+    for (name,) in cr.fetchall():
+        # Not Odoo's pool: this database is none of this transaction's.
+        _name, info = connection_info_for(name)
+        with (
+            contextlib.closing(psycopg2.connect(**info)) as connection,
+            connection.cursor() as other,
+        ):
+            other.execute("SELECT to_regclass('ir_module_module') IS NOT NULL")
+            if other.fetchone()[0]:
+                found.append(name)
+    return found
+
+
+def other_databases(cr):
+    """The other databases that load the code in our addons folder. Raises
+    one of CANNOT_TELL when that cannot be told."""
+    return sorted(
+        {
+            *self_install.filestore_databases(data_dir(), cr.dbname),
+            *served_databases(cr),
+        }
+    )
 
 
 def reload_code_caches(path):
@@ -315,6 +370,15 @@ class IrModuleModule(models.Model):
             shadowed = code_elsewhere(names, own, odoo.addons.__path__)
             if not shadowed:
                 return []
+            others = other_databases(self.env.cr)
+            if others:
+                _logger.warning(
+                    "[Apps] this Odoo's own copy of %s in %s hides the provider's code. It stays: the databases %s use that folder too.",
+                    ", ".join(shadowed),
+                    own,
+                    ", ".join(others),
+                )
+                return []
             stage = self_install.staging_dir(data_dir(), series())
             with self_install.locked(stage) as held:
                 if not held:
@@ -410,6 +474,50 @@ class IrModuleModule(models.Model):
                 app=self.shortdesc or self.name,
             )
         )
+
+    def _pan_refuse_when_shared(self):
+        """Our addons folder is on the path of every Odoo with this
+        data_dir: refuse when another database uses it, or when that cannot
+        be told. The databases are named in the log only: they can be
+        another customer's."""
+        app = ", ".join(module.shortdesc or module.name for module in self)
+        try:
+            others = other_databases(self.env.cr)
+        except CANNOT_TELL as error:
+            _logger.warning(
+                "[Apps] %s refused: cannot tell which databases use the data_dir %s",
+                app,
+                data_dir(),
+                exc_info=True,
+            )
+            raise UserError(
+                _(
+                    "Cannot install or update %(app)s: Odoo cannot tell whether other databases use its data_dir %(folder)s (%(error)s).",
+                    app=app,
+                    folder=data_dir(),
+                    error=" ".join(str(error).split())[:200],
+                )
+            ) from error
+        if not others:
+            return
+        _logger.warning(
+            "[Apps] %s refused: the data_dir %s is also used by the databases %s",
+            app,
+            data_dir(),
+            ", ".join(others),
+        )
+        raise UserError(
+            _(
+                "Cannot install or update %(app)s: other databases use the same data_dir (%(folder)s), and their code would change too. Give this database its own db_name and data_dir, with its filestore and addons, and try again.",
+                app=app,
+                folder=data_dir(),
+            )
+        )
+
+    def _pan_refuse_here(self):
+        """Where this Odoo cannot install our apps itself."""
+        self._pan_refuse_on_odoo_sh()
+        self._pan_refuse_when_shared()
 
     @api.model
     def _pan_series_commit(self, source):
@@ -604,7 +712,7 @@ class IrModuleModule(models.Model):
             times=attempts,
         )
 
-    # ---- several databases, one folder ---------------------------------
+    # ---- code another database changed ----------------------------------
 
     @api.model
     def _pan_record_db_commits(self, names):
@@ -1077,7 +1185,7 @@ class IrModuleModule(models.Model):
         card. Returns PENDING while it waits for its Python packages."""
         self.ensure_one()
         self._pan_refuse_on_copy()
-        self._pan_refuse_on_odoo_sh()
+        self._pan_refuse_here()
         module_id, name, key = self.id, self.name, self.pan_store_key
         before = set(self.sudo().search([]).mapped("name"))
         try:
@@ -1113,7 +1221,7 @@ class IrModuleModule(models.Model):
         while it waits for its Python packages."""
         self.ensure_one()
         self._pan_refuse_on_copy()
-        self._pan_refuse_on_odoo_sh()
+        self._pan_refuse_here()
         module_id, name, key = self.id, self.name, self.pan_store_key
         params = self.env["ir.config_parameter"].sudo()
         failed_param = FAILED_UPDATE_PARAM % name
@@ -1190,9 +1298,10 @@ class IrModuleModule(models.Model):
                 if module._pan_self_update() == PENDING:
                     # It waits for pip or a restart: the queue follows it up.
                     params.set_param(QUEUE_PARAM % module.name, "update")
-            except Exception as error:  # noqa: BLE001 - logged, never raised
+            except Exception as error:  # noqa: BLE001 - shown on the card
                 _logger.warning("[Apps] updating %s failed: %s", module.name, error)
                 self._pan_undo_transaction()
+                self._pan_fail(module.id, error)
             self._pan_commit()
 
     # ---- anonymous count -----------------------------------------------

@@ -346,7 +346,7 @@ class IrModuleModule(models.Model):
             raise UserError(_(CONNECT_MESSAGE))
         if path == "self":
             self.ensure_one()
-            self._pan_refuse_on_odoo_sh()
+            self._pan_refuse_here()
             if not self.pan_paid or self._pan_connected():
                 # The cron installs it.
                 self._pan_queue("install")
@@ -448,7 +448,7 @@ class IrModuleModule(models.Model):
         ours = self.filtered("pan_store_key")
         if path == "self":
             for module in ours:
-                module._pan_refuse_on_odoo_sh()
+                module._pan_refuse_here()
             ours._pan_queue("update")
             return {"type": "ir.actions.client", "tag": "reload"}
         ours._pan_update_hosted()
