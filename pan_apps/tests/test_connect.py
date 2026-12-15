@@ -11,7 +11,8 @@ person back where they were.
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from odoo.tests import tagged
+from odoo import http
+from odoo.tests import HttpCase, tagged
 
 from ..controllers.main import PanAppsReturn
 from ..models import link as link_module
@@ -114,3 +115,53 @@ class TestConnect(PanAppsCase):
             PanAppsReturn.pantalytics_return.__wrapped__(PanAppsReturn())
             PanAppsReturn.pantalytics_return.__wrapped__(PanAppsReturn())
         self.assertEqual(redirects, ["/odoo/mail", "/odoo/apps"])
+
+    # --- the line the approval leaves for the screen it lands on ---
+
+    def _activate_then_approve(self):
+        from .test_pan_apps import KEY, _app
+
+        self.platform.apps = [_app(paid=True)]
+        self.env["ir.module.module"]._cron_sync()
+        record = self.env["ir.module.module"].search(
+            [("name", "=", "pan_style_pro_test")]
+        )
+        record.button_immediate_install()
+        self.Link.accept_key(KEY)
+
+    def test_an_install_started_by_the_approval_says_so_once(self):
+        self._activate_then_approve()
+        notice = self.session[link_module.NOTICE_KEY]
+        self.assertEqual(notice["title"], "Installing Style Pro")
+        self.assertIn("few minutes", notice["message"])
+        self.assertEqual(notice["type"], "info")
+
+    def test_an_install_the_approval_could_not_start_says_why(self):
+        self.platform.answers[platform.INSTALL_PATH] = (429, {"status": "limited"})
+        self._activate_then_approve()
+        notice = self.session[link_module.NOTICE_KEY]
+        self.assertEqual(notice["title"], "Style Pro did not start")
+        self.assertIn("Too many tries", notice["message"])
+        self.assertEqual(notice["type"], "danger")
+
+    def test_an_approval_with_nothing_to_install_leaves_no_line(self):
+        from .test_pan_apps import KEY
+
+        self.Link.accept_key(KEY)
+        self.assertNotIn(link_module.NOTICE_KEY, self.session)
+
+
+@tagged("post_install", "-at_install")
+class TestNoticeReachesTheScreen(HttpCase):
+    def test_the_web_client_gets_the_line_once(self):
+        session = self.authenticate("admin", "admin")
+        session[link_module.NOTICE_KEY] = {
+            "title": "Installing Mail Pro",
+            "message": "This takes a few minutes.",
+            "type": "info",
+        }
+        http.root.session_store.save(session)
+        first = self.url_open("/odoo").text
+        self.assertIn("Installing Mail Pro", first)
+        second = self.url_open("/odoo").text
+        self.assertNotIn("Installing Mail Pro", second)
