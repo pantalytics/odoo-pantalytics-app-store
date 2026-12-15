@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Apps > Find more apps: search the open store, any module from any source
-// (OCA, apps.odoo.com, GitHub, Pantalytics), for this Odoo's version.
+// (Pantalytics, the apps we reviewed, the workspace's own repositories), for this Odoo's version.
 // On an Odoo Pantalytics hosts (`can_install`), Install shows what it takes
 // and installs; elsewhere an installable result points to the Pantalytics
 // panel.

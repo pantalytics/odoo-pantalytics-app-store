@@ -387,7 +387,7 @@ class TestContract(StoreCase):
         (row,) = got["results"]
         self.assertEqual(
             (row["module"], row["label"], row["paid"], row["installing"]),
-            ("helpdesk_mgmt", "OCA", False, False),
+            ("helpdesk_mgmt", "Reviewed", False, False),
         )
 
     def test_plan(self):
