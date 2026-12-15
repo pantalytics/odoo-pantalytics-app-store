@@ -36,6 +36,7 @@
                             <span t-elif="state.progress[app.module] === 'installing'" class="badge bg-info-subtle text-info-emphasis o_pan_store_installing"><i class="fa fa-circle-o-notch fa-spin me-1" aria-hidden="true"/>Installing</span>
                             <span class="ms-auto small text-muted">
                                 <t t-esc="app.price or 'Free'"/>
+                                <t t-if="app.upgrades"> · <span class="o_pan_store_upgrades" t-esc="app.upgrades"/></t>
                                 <t t-if="app.license"> · <t t-esc="app.license"/></t>
                                 <t t-if="app.version"> · <t t-esc="app.version"/></t>
                             </span>
