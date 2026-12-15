@@ -116,6 +116,29 @@ class SelfInstallError(Exception):
     """Something the person can read on the app's card."""
 
 
+# ---- who else uses the data_dir ----------------------------------------
+
+
+def filestore_databases(data_dir, dbname):
+    """The other databases with a filestore in this data_dir: an Odoo that
+    runs one of them has our addons folder on its path. Odoo makes
+    `filestore/<database>` when it creates a database. A folder left by a
+    database that is gone counts too: from here they look the same. Raises
+    OSError when the folder cannot be read."""
+    root = os.path.join(data_dir, "filestore")
+    try:
+        names = os.listdir(root)
+    except FileNotFoundError:
+        return []
+    return sorted(
+        name
+        for name in names
+        if name not in (dbname, "lost+found")
+        and not name.startswith(".")
+        and os.path.isdir(os.path.join(root, name))
+    )
+
+
 # ---- where things go ---------------------------------------------------
 
 

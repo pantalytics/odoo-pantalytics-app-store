@@ -2,7 +2,7 @@
 
 Status: agreed (2026-12-11). The `pan_apps` side for 19.0 is built (19.0.1.6.0), and ported to 18.0 (18.0.1.6.0); platform and the 20.0 port are open.
 
-On 18.0 the code differs where Odoo does: no `Manifest` class (`get_module_path`, `get_manifest` and `_get_manifest_cached`), `MetaModel.module_to_models`, and `ir.cron._process_job(db, cron_cr, job)` commits the job's cursor itself, so the store's work runs right after `super()` instead of in a post-commit hook. `ir_cron._check_modules_state` is a classmethod (wrapped as one), and "Run manually" (`method_direct_trigger`) runs the job's action without `_process_job` and without `cron_id` in the context, so the store's own job sees the flag and leaves the work for the next cron run. The official 18.0 image has the same Python (3.12) and user site-packages as 19.0.
+On 18.0 the code differs where Odoo does: no `Manifest` class (`get_module_path`, `get_manifest` and `_get_manifest_cached`), `MetaModel.module_to_models`, and `ir.cron._process_job(db, cron_cr, job)` commits the job's cursor itself, so the store's work runs right after `super()` instead of in a post-commit hook. `ir_cron._check_modules_state` is a classmethod (wrapped as one), and "Run manually" (`method_direct_trigger`) runs the job's action without `_process_job` and without `cron_id` in the context, so the store's own job sees the flag and leaves the work for the next cron run. Odoo 18 has no `cron_database_list`, so the check for other databases reads `db_name` (one comma separated string) or `list_dbs` itself, as 18's cron workers do. The official 18.0 image has the same Python (3.12) and user site-packages as 19.0.
 
 ## Goal
 
@@ -40,7 +40,9 @@ addons path: `<data_dir>/addons/<series>` (`tools.config.addons_data_dir`).
 Odoo creates it, its user can write it, and in Docker it lives on the data
 volume, so it survives a restart and an image update. `pan_apps` unpacks an
 app there, refreshes the module list and installs it. No restart is needed
-for a single server. Python is loaded from disk by each worker when the
+for a single server. The folder is shared by every Odoo with the same
+`data_dir`, so an install or update is refused when another database uses
+it (18.0.1.10.2, README "One database per data_dir"). Python is loaded from disk by each worker when the
 registry reloads.
 
 **Where the code comes from.** Straight from GitHub: all our app
