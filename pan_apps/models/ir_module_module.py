@@ -112,6 +112,7 @@ class IrModuleModule(models.Model):
             # An Odoo we do not host is connected all the same: its apps
             # come from the public catalog and its host installs them.
             self._pan_read_catalog()
+            link._pan_keep_github(None)
             vals = {"last_sync": fields.Datetime.now()}
             if link.last_error == REFUSALS["not_hosted"]:
                 vals["last_error"] = False
@@ -123,6 +124,8 @@ class IrModuleModule(models.Model):
         params = self.env["ir.config_parameter"].sudo()
         if isinstance(auto, bool):
             params.set_param("pan_apps.auto_update", "on" if auto else "off")
+        # Whether GitHub is connected, and where to connect it (Settings).
+        link._pan_keep_github(answer)
         # Whether a provider of ours puts the code here. A platform that
         # does not say keeps the path it had.
         self._pan_set_hosted(
@@ -346,7 +349,7 @@ class IrModuleModule(models.Model):
             raise UserError(_(CONNECT_MESSAGE))
         if path == "self":
             self.ensure_one()
-            self._pan_refuse_on_odoo_sh()
+            self._pan_refuse_here()
             if not self.pan_paid or self._pan_connected():
                 # The cron installs it.
                 self._pan_queue("install")
@@ -448,7 +451,7 @@ class IrModuleModule(models.Model):
         ours = self.filtered("pan_store_key")
         if path == "self":
             for module in ours:
-                module._pan_refuse_on_odoo_sh()
+                module._pan_refuse_here()
             ours._pan_queue("update")
             return {"type": "ir.actions.client", "tag": "reload"}
         ours._pan_update_hosted()

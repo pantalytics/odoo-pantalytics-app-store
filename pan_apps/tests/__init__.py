@@ -2,6 +2,7 @@ from . import (
     test_apps_icon,  # noqa: F401
     test_carried,  # noqa: F401
     test_connect,  # noqa: F401
+    test_connections,  # noqa: F401
     test_curated,  # noqa: F401
     test_ideas,  # noqa: F401
     test_listing,  # noqa: F401

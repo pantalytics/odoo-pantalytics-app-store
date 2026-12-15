@@ -1,7 +1,7 @@
 {
     "name": "Pantalytics Apps",
     "summary": "Install and update Pantalytics apps from Odoo's own Apps, and propose and vote on ideas for them",
-    "version": "19.0.1.10.1",
+    "version": "19.0.1.11.0",
     "category": "Hidden",
     "author": "Pantalytics",
     "website": "https://pantalytics.com",
@@ -14,11 +14,13 @@
         "views/ir_module_module_views.xml",
         "views/res_config_settings_views.xml",
         "views/apps_menu.xml",
+        "views/repo_add_views.xml",
         "views/idea_views.xml",
     ],
     "assets": {
         "web.assets_backend": [
             "pan_apps/static/src/apps_page.scss",
+            "pan_apps/static/src/settings.scss",
             "pan_apps/static/src/store_search/*",
             "pan_apps/static/src/apps_kanban/*",
         ],

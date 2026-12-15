@@ -21,6 +21,8 @@ import types
 import zipfile
 from unittest.mock import patch
 
+import psycopg2
+
 import odoo
 from odoo.exceptions import UserError
 from odoo.modules.module import Manifest
@@ -448,6 +450,166 @@ class TestSelfInstall(PanAppsCase):
         with self.assertRaisesRegex(UserError, "is a copy"):
             record.button_immediate_install()
         self.assertEqual(self.github.urls, [])
+
+    # --- a data_dir other databases use too ---
+
+    def _neighbour(self, name="neighbour"):
+        os.makedirs(os.path.join(self.root, "filestore", name))
+
+    def _disk(self):
+        """Every file under the data_dir, with its content."""
+        found = {}
+        for folder, _dirs, files in os.walk(self.root):
+            for name in files:
+                path = os.path.join(folder, name)
+                with open(path) as handle:
+                    found[os.path.relpath(path, self.root)] = handle.read()
+        found.pop(
+            os.path.join("pan_apps_staging", SERIES, self_install.LOCK_FILE), None
+        )
+        return found
+
+    def test_an_install_is_refused_where_another_database_uses_the_data_dir(self):
+        record = self._catalog()
+        self._neighbour()
+        before = self._disk()
+        logger = "odoo.addons.pan_apps.models.ir_module_module_self"
+        with (
+            self.assertLogs(logger, "WARNING") as logs,
+            self.assertRaisesRegex(UserError, "other databases use the same") as caught,
+        ):
+            record.button_immediate_install()
+        self.assertIn(self.root, str(caught.exception))
+        # the neighbour can be another customer's: its name is in the log only
+        self.assertNotIn("neighbour", str(caught.exception))
+        self.assertIn("neighbour", "".join(logs.output))
+        self.Module._cron_sync()
+        self.assertEqual(self.github.urls, [])
+        self.assertEqual(self.installs, [])
+        self.assertEqual(self._disk(), before)
+
+    def test_a_paid_app_is_refused_before_it_connects(self):
+        self.platform.apps = [_app(paid=True, source=source())]
+        record = self._catalog()
+        self._neighbour()
+        with self.assertRaisesRegex(UserError, "other databases"):
+            record.button_immediate_install()
+        self.assertNotIn(platform.LINK_PREFIX + "/start", self.platform.paths())
+
+    def test_a_database_that_joined_after_the_click_stops_the_install(self):
+        record = self._catalog()
+        record.button_immediate_install()
+        self._neighbour()
+        self.Module._cron_sync()
+        self.assertEqual(record.pan_store_state, "failed")
+        self.assertIn("other databases", record.pan_store_error)
+        self.assertEqual(self.github.urls, [])
+        self.assertFalse(self._here("pan_style_pro_test"))
+
+    def test_python_packages_stay_out_of_a_shared_data_dir(self):
+        self._site()
+        record, _folder = self._python_app()
+        record.button_immediate_install()
+        self._neighbour()
+        self.Module._cron_sync()
+        self.assertIn("other databases", record.pan_store_error)
+        self.assertFalse(os.path.isdir(self_install.python_dir(self.root, SERIES)))
+
+    def test_update_is_refused_where_another_database_uses_the_data_dir(self):
+        self.params.set_param("pan_apps.auto_update", "off")
+        self._place_installed()
+        record = self._catalog()
+        self.assertTrue(record.pan_update_available)
+        self._neighbour()
+        before = self._disk()
+        with self.assertRaisesRegex(UserError, "other databases"):
+            record.action_pan_update()
+        self.assertTrue(record.pan_update_available)
+        self.assertFalse(record.pan_updating)
+        self.assertEqual(self._disk(), before)
+
+    def test_automatic_updates_stop_on_the_card_until_the_data_dir_is_its_own(self):
+        self._place_installed()
+        self._neighbour()
+        before = self._disk()
+        record = self._catalog()
+        self.assertEqual(record.pan_store_state, "failed")
+        self.assertIn("other databases", record.pan_store_error)
+        self.assertTrue(record.pan_update_available)
+        self.assertEqual(self.upgrades, [])
+        self.assertEqual(self._disk(), before)
+        # the data_dir is this database's own again: the next sync updates
+        shutil.rmtree(os.path.join(self.root, "filestore", "neighbour"))
+        self.params.set_param("pan_apps.catalog_read", False)
+        self.Module._cron_sync()
+        self.assertEqual(self._commit("pan_style_pro_test"), APP_SHA)
+        self.assertEqual(record.pan_store_state, "installed")
+        self.assertFalse(record.pan_store_error)
+
+    def test_a_hosted_odoo_leaves_its_copies_in_a_shared_data_dir(self):
+        self._place_installed(sha=APP_SHA)
+        self._neighbour()
+        provider = os.path.join(self.root, "provider", "pan_style_pro_test")
+        os.makedirs(provider)
+        with open(os.path.join(provider, "__manifest__.py"), "w") as handle:
+            handle.write(manifest("Style Pro"))
+        with patch.object(
+            odoo.addons, "__path__", [*odoo.addons.__path__, os.path.dirname(provider)]
+        ):
+            self._connect()
+            self.assertEqual(self.Module._pan_path(), "hosted")
+        self.assertTrue(self._here("pan_style_pro_test"))
+
+    def test_this_database_alone_is_not_shared(self):
+        self._neighbour(self.env.cr.dbname)  # its own filestore
+        self._neighbour("lost+found")  # a disk mounted on it
+        with open(os.path.join(self.root, "filestore", "a_file"), "w"):
+            pass
+        record = self._catalog()
+        self._activate(record)
+        self.assertEqual(record.pan_store_state, "installed")
+
+    def test_a_filestore_that_cannot_be_read_refuses(self):
+        record = self._catalog()
+        error = PermissionError(13, "Permission denied")
+        with (
+            patch.object(self_install, "filestore_databases", side_effect=error),
+            self.assertRaisesRegex(UserError, "cannot tell.*Permission denied"),
+        ):
+            record.button_immediate_install()
+        self.assertEqual(self.github.urls, [])
+
+    def test_the_databases_this_process_runs(self):
+        own = self.env.cr.dbname
+
+        def served(*names):
+            with patch.object(
+                ir_module_module_self, "cron_database_list", lambda: list(names)
+            ):
+                return ir_module_module_self.served_databases(self.env.cr)
+
+        self.assertEqual(served(own), [])
+        # in db_name, but PostgreSQL does not have it
+        self.assertEqual(served(own, "pan_apps_no_such_database"), [])
+        # a database without Odoo in it, such as the PostgreSQL image's own
+        self.assertEqual(served(own, "postgres"), [])
+        # Odoo lists nothing when the listing failed
+        with self.assertRaises(LookupError):
+            served()
+
+        real = ir_module_module_self.connection_info_for
+        connect = patch.object(
+            ir_module_module_self, "connection_info_for", lambda _name: real(own)
+        )
+        with connect:  # "postgres" answers as an Odoo database
+            self.assertEqual(served(own, "postgres"), ["postgres"])
+        refused = patch.object(
+            ir_module_module_self.psycopg2,
+            "connect",
+            side_effect=psycopg2.OperationalError("no"),
+        )
+        with refused, self.assertRaises(psycopg2.OperationalError):
+            served(own, "postgres")
 
     # --- a failed install leaves nothing behind ---
 
