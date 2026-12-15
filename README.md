@@ -52,6 +52,31 @@ folder, `<data_dir>/addons/<version>` (in the official Docker image:
 its addons path. In Docker, keep `/var/lib/odoo` on a volume, so your apps survive a
 restart and an image update.
 
+**One database per data_dir.** Every Odoo with the same `data_dir` loads the
+apps in that folder, before its own addons path. So `pan_apps` installs and
+updates only when no other database uses the `data_dir`: no other folder in
+`<data_dir>/filestore`, and no other Odoo database run by this Odoo
+(`db_name`, or every database of its PostgreSQL user when that is not set).
+Otherwise, or when it cannot tell, it changes nothing and says so; the Odoo
+log names the databases. This is common where a server runs several instances
+without a `data_dir` in their config, such as production next to its staging
+copy. Apps that are already in a shared folder keep working, at the version
+they have. A leftover filestore of a deleted database counts too: remove it.
+
+To give a database a `data_dir` of its own, stop its Odoo, then:
+
+1. Move `filestore/<database>` from the old `data_dir` to the new one.
+2. Copy `addons` there when it has apps installed this way, and
+   `pan_apps_python` for AI Pro.
+3. Set `data_dir` and `db_name` in its config. For AI Pro also set
+   `PYTHONPATH=<new data_dir>/pan_apps_python/<version>/<set>`.
+4. Start Odoo.
+
+The old folder stays first on the path of the Odoos that still use it: remove
+an app there once none of them needs that copy. Not seen: a database that
+another Odoo runs on this `data_dir` without any folder in `filestore`
+(attachments kept elsewhere, restored without its filestore).
+
 **Updates.** With Automatic updates on (Apps settings) a new version is
 downloaded and installed by the daily sync. With it off, the app shows
 Update.
@@ -61,9 +86,9 @@ ship. `pan_apps` installs exactly the versions of the full lock our catalog
 sends (every package and dependency pinned, with hashes) with pip, in a
 process of its own, into a folder of its own,
 `<data_dir>/pan_apps_python/<version>/<set>`. An app whose packages are not
-such a lock is not installed. The apps of one server share one set: the
-union of what every app with packages needs, across the databases of that
-`data_dir`; an app that needs a package at another version than an app
+such a lock is not installed. The apps of one `data_dir` share one set, the
+union of what every app with packages needs (installs need a `data_dir` of
+their own, see above); an app that needs a package at another version than an app
 already installed is refused, and its card names the package. The pinned
 versions replace some of Odoo's own (AI Pro needs a newer `cryptography`
 and `pyOpenSSL`), so they must be loaded before Odoo starts importing:

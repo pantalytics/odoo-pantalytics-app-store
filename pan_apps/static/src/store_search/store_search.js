@@ -4,22 +4,26 @@
 // On an Odoo Pantalytics hosts (`can_install`), Install shows what it takes
 // and installs; elsewhere an installable result points to the Pantalytics
 // panel.
+// Odoo 20 runs Owl 3: props come from `useProps`, `proxy` and `signal.ref`
+// stand where Owl 2 had useState and useRef, and the templates say `this.`.
 import {
     Component,
     onMounted,
     onWillStart,
     onWillUnmount,
-    useRef,
-    useState,
+    proxy,
+    signal,
+    t,
+    useProps,
 } from "@odoo/owl";
 import { browser } from "@web/core/browser/browser";
-import { Dialog } from "@web/core/dialog/dialog";
+import { Dialog, dialogProps } from "@web/core/dialog/dialog";
 import { _t } from "@web/core/l10n/translation";
 import { ConnectionLostError } from "@web/core/network/rpc";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { Layout } from "@web/search/layout";
-import { standardActionServiceProps } from "@web/webclient/actions/action_service";
+import { standardActionServiceProps } from "@web/webclient/actions/action_plugin";
 
 // Wait for a pause in typing, and never ask the platform more than once a
 // second (its floor per installation).
@@ -46,7 +50,7 @@ function errorText(error) {
 // Odoo's dialog, which cannot be closed while `locked`: no X, no Esc, while
 // the install request is out.
 export class LockableDialog extends Dialog {
-    static props = { ...Dialog.props, locked: { type: Boolean, optional: true } };
+    static propsSchema = { ...dialogProps, locked: t.boolean().optional() };
 
     async dismiss() {
         if (this.props.locked) {
@@ -60,29 +64,29 @@ export class LockableDialog extends Dialog {
 export class StoreInstallDialog extends Component {
     static template = "pan_apps.StoreInstallDialog";
     static components = { Dialog: LockableDialog };
-    static props = {
-        plan: Object,
+    props = useProps({
+        plan: t.object(),
         // Can this Odoo install from this screen at all (the search's word).
-        canInstall: Boolean,
+        canInstall: t.boolean(),
         // A sentence to show first: why the plan is shown again.
-        notice: { type: String, optional: true },
-        onInstalled: Function,
-        onReplan: Function,
-        close: Function,
-    };
+        notice: t.string().optional(),
+        onInstalled: t.function(),
+        onReplan: t.function(),
+        close: t.function(),
+    });
 
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
-        this.state = useState({ understood: false, busy: false, error: "", needsTick: false });
-        this.primaryRef = useRef("primary");
-        this.cancelRef = useRef("cancel");
-        this.understoodRef = useRef("understood");
+        this.state = proxy({ understood: false, busy: false, error: "", needsTick: false });
+        this.primaryRef = signal.ref();
+        this.cancelRef = signal.ref();
+        this.understoodRef = signal.ref();
         onMounted(() => {
             // Start on the action, not on the first repository link.
             const first = this.showUnderstood
-                ? this.understoodRef.el
-                : this.primaryRef.el || this.cancelRef.el;
+                ? this.understoodRef()
+                : this.primaryRef() || this.cancelRef();
             first?.focus();
         });
     }
@@ -139,7 +143,7 @@ export class StoreInstallDialog extends Component {
         }
         if (this.showUnderstood && !this.state.understood) {
             this.state.needsTick = true;
-            this.understoodRef.el?.focus();
+            this.understoodRef()?.focus();
             return;
         }
         const plan = this.props.plan;
@@ -200,13 +204,13 @@ export class StoreInstallDialog extends Component {
 export class StoreSearch extends Component {
     static template = "pan_apps.StoreSearch";
     static components = { Layout };
-    static props = { ...standardActionServiceProps };
+    props = useProps({ ...standardActionServiceProps });
 
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
         this.notification = useService("notification");
-        this.state = useState({
+        this.state = proxy({
             query: "",
             results: [],
             message: "",
