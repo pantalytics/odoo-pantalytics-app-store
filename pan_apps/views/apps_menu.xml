@@ -10,7 +10,8 @@
              Apps lists only what this Odoo already has. -->
         <field name="help" type="html">
             <p class="o_view_nocontent_empty_folder">No app here matches your search.</p>
-            <p><a href="/odoo/action-pan_apps.action_pan_apps_store_search" class="btn btn-primary o_pan_apps_find_more">Find more apps</a></p>
+            <p><a href="/odoo/action-pan_apps.action_pan_apps_store_search" class="btn btn-primary o_pan_apps_find_more">Find more apps</a>
+               <a type="action" name="pan_apps.action_pan_apps_repo_add" class="btn btn-secondary ms-2 o_pan_apps_add_github">Add from GitHub</a></p>
             <p>Search Pantalytics apps, the apps we reviewed and your own repositories.</p>
         </field>
     </record>
