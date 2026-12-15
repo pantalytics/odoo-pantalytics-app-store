@@ -27,6 +27,11 @@
             <xpath expr="//t[@t-name='menu']/a[@target='_blank']" position="attributes">
                 <attribute name="groups">base.group_no_one</attribute>
             </xpath>
+            <!-- Odoo's card says Installed with a variable it sets only in
+                 the dropdown's template, so no card ever says it. -->
+            <xpath expr="//t[@t-name='card']/*[1]" position="before">
+                <t t-set="installed" t-value="record.state.raw_value == 'installed'"/>
+            </xpath>
             <xpath expr="//main/p" position="after">
                 <p t-if="record.pan_card_line.raw_value" class="text-muted small my-0 pan_card_line">
                     <field name="pan_card_line"/>
@@ -124,21 +129,9 @@
         </field>
     </record>
 
-    <!-- Which store a card comes from is a filter in the search bar, so the
-         choice shows as a facet next to "Apps"; the side panel keeps only
-         the categories. -->
-    <record id="view_module_filter_store" model="ir.ui.view">
-        <field name="name">Apps search: store filters</field>
-        <field name="model">ir.module.module</field>
-        <field name="inherit_id" ref="base_import_module.view_module_filter_apps_inherit"/>
-        <field name="arch" type="xml">
-            <xpath expr="//searchpanel/field[@name='module_type']" position="replace"/>
-            <xpath expr="//filter[@name='extra']" position="after">
-                <separator/>
-                <filter name="pantalytics" string="Pantalytics Apps" domain="[('module_type', '=', 'pantalytics')]"/>
-                <filter name="official" string="Official Apps" domain="[('module_type', '=', 'official')]"/>
-                <filter name="industries" string="Industries" domain="[('module_type', '=', 'industries')]"/>
-            </xpath>
-        </field>
-    </record>
+    <!-- Which store a card comes from is Odoo's own APPS block in the side
+         panel (base_import_module's `module_type`), Pantalytics Apps first
+         (ir_module_module.module_type). Nothing to add here: an earlier
+         version moved the block to the search bar's filters, and Apps then
+         had no APPS block at all. -->
 </odoo>

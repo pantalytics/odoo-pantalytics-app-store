@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The new customer route for Mail Pro, end to end, in a real browser:
-# Apps, the Pantalytics Apps filter, Activate on Mail Pro, Approve on the
+# Apps, Pantalytics Apps in the side panel, Activate on Mail Pro, Approve on the
 # platform's page, back in Odoo, Mail Pro downloaded from GitHub and
 # installed, its Settings card, and the Email Provider row once its signed
 # entitlement arrived through pan_apps' heartbeat.
@@ -22,7 +22,8 @@ e2e="$here/tools/e2e"
 series="$(python3 -c "import ast;print('.'.join(ast.literal_eval(open('$here/pan_apps/__manifest__.py').read())['version'].split('.')[:2]))")"
 odoo_image="${ODOO_IMAGE:-odoo:$series}"
 pg_image="${PG_IMAGE:-postgres:16}"
-net="pan-apps-e2emp"
+# E2E_NET names the containers, so two runs side by side do not collide.
+net="${E2E_NET:-pan-apps-e2emp}"
 volume="$net-data"
 work="$(mktemp -d)"
 chmod 755 "$work"

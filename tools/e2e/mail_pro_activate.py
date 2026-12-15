@@ -151,7 +151,8 @@ def main():
         browser = pw.chromium.launch()
         page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
         run = Run(page, base, args.shots)
-        card = '.o_kanban_record:has(main[title="Mail Pro"])'
+        # The catalog's name, then the manifest's once it is installed.
+        card = '.o_kanban_record:has(main[title^="Mail Pro"])'
         state = {}
 
         def login():
@@ -163,20 +164,19 @@ def main():
             return run.shot("logged-in")
 
         def apps_filter():
-            """Apps, then Filters > Pantalytics Apps in the search box. The
-            catalog is read by pan_apps' cron: until then Mail Pro is not
-            there, and a person reloads."""
+            """Apps, then Pantalytics Apps in the side panel's APPS block.
+            pan_apps reads the catalog at install; were it not there yet, a
+            person reloads."""
             waited = time.monotonic()
             shown_first = None
             while True:
                 page.goto(f"{base}/odoo/apps", wait_until="domcontentloaded")
                 page.wait_for_selector(".o_kanban_renderer", timeout=60000)
                 page.wait_for_timeout(1000)
-                page.click(".o_searchview_dropdown_toggler")
                 page.click(
-                    '.o-dropdown--menu .o_menu_item:has-text("Pantalytics Apps")'
+                    '.o_search_panel_section:has-text("Apps") '
+                    '.o_search_panel_label:has-text("Pantalytics Apps")'
                 )
-                page.keyboard.press("Escape")
                 page.wait_for_timeout(1500)
                 if page.query_selector(card):
                     break
@@ -190,15 +190,15 @@ def main():
             seconds = time.monotonic() - waited
             if seconds > 5:
                 run.finding(
-                    "Apps > Filters > Pantalytics Apps",
+                    "Apps > Pantalytics Apps",
                     f"no Mail Pro card for {seconds:.0f}s; nothing says the store "
                     f"is being read ({shown_first})",
                     seconds,
                     "pan_apps/models/ir_module_module.py _cron_sync: the catalog is "
                     "read only by the 1-minute cron, not on opening Apps",
                 )
-            facets = run.visible_text(".o_searchview_facet", 100)
-            return f"{run.shot('apps-pantalytics-filter')} (waited {seconds:.0f}s; facets {facets})"
+            panel = run.visible_text(".o_search_panel_section", 120)
+            return f"{run.shot('apps-pantalytics-panel')} (waited {seconds:.0f}s; side panel {panel})"
 
         def activate():
             button = page.query_selector(
@@ -218,7 +218,10 @@ def main():
             page.click("#approve")
             page.wait_for_url(f"{base}/**", timeout=60000)
             page.wait_for_selector(".o_main_navbar", timeout=60000)
-            page.wait_for_timeout(2000)
+            try:
+                page.wait_for_selector(".o_notification", timeout=5000)
+            except Exception:  # noqa: BLE001 - the check below says it
+                pass
             state["landed"] = page.url
             state["landed_at"] = time.monotonic()
             link = run.link()
@@ -226,15 +229,18 @@ def main():
                 raise AssertionError(f"back in Odoo, pan_apps is {link}")
             note = run.notifications()
             shot = run.shot("back-in-odoo")
+            if not any("Installing" in line for line in note):
+                raise AssertionError(f"back in Odoo, no Installing notice: {note}")
             return f"{shot} landed on {page.url}; pan_apps {link['status']}; notifications {note}"
 
         def installed():
-            """Mail Pro installs in the cron. A person looks at the screen
-            they landed on, then reloads when nothing moves."""
+            """Mail Pro installs in the cron. A person watches the card they
+            landed on, which says Installing, and does not reload: the card
+            has to turn into Installed by itself (pan_apps' poll)."""
             start = state.get("landed_at", time.monotonic())
-            screens, last, reloads = [], None, 0
-            on_card_installed = None
-            waiting_shot = None
+            screens, last = [], None
+            on_db_installed = None
+            installing_shot = None
             while True:
                 mod = run.module()
                 if page.query_selector(card):
@@ -243,31 +249,30 @@ def main():
                     text = f"[no Mail Pro card on {page.url}] " + run.visible_text(
                         ".o_content", 160
                     )
-                if text != last:
+                if text and text != last:
                     screens.append(
                         (round(time.monotonic() - start), text, mod.get("state"))
                     )
                     last = text
+                if not installing_shot and "Installing" in text:
+                    installing_shot = run.shot("card-installing")
                 if mod.get("state") == "installed":
-                    if on_card_installed is None:
-                        on_card_installed = time.monotonic() - start
-                    # Does the screen say so without a reload?
-                    if "Installing" not in text or reloads:
+                    if on_db_installed is None:
+                        on_db_installed = time.monotonic() - start
+                    # Installed, and no line left over from the wait.
+                    if "Installed" in text and "tried again" not in text:
                         break
+                    if time.monotonic() - start - on_db_installed > 20:
+                        raise AssertionError(
+                            f"installed for 20s, the card still says: {text}"
+                        )
                 if mod.get("pan_store_state") == "failed":
                     raise AssertionError(
                         f"install failed: {mod.get('pan_store_error')}"
                     )
                 if time.monotonic() - start > 600:
                     raise AssertionError(f"not installed after 600s: {mod}")
-                if not waiting_shot and time.monotonic() - start > 30:
-                    waiting_shot = run.shot("waiting-for-install")
-                page.wait_for_timeout(LOOK * 1000)
-                # A person reloads a screen that has not moved for a while.
-                if time.monotonic() - start > 60 * (reloads + 1):
-                    page.reload(wait_until="domcontentloaded")
-                    page.wait_for_timeout(2500)
-                    reloads += 1
+                page.wait_for_timeout(1000)
             seconds = time.monotonic() - start
             state["install_seconds"] = seconds
             state["screens"] = screens
@@ -276,8 +281,8 @@ def main():
                 print(f"     +{at}s [{db_state}] {text}")
             return (
                 f"{run.shot('mail-pro-installed')} installed after "
-                f"{on_card_installed:.0f}s, screen said so after {seconds:.0f}s, "
-                f"{reloads} reload(s); {run.module().get('latest_version')}"
+                f"{on_db_installed:.0f}s, the card said so after {seconds:.0f}s "
+                f"without a reload; {run.module().get('latest_version')}"
             )
 
         def settings_card():
@@ -308,7 +313,18 @@ def main():
         def provider_row():
             start = time.monotonic()
             first = rows_now()
-            while not any(key == "provider" for key, *_ in rows_now()):
+
+            def landed():
+                lic = run.rpc(
+                    "pan.mail.license", "search_read", [[]], {"fields": ["status"]}
+                )
+                return (
+                    lic
+                    and lic[0]["status"] == "active"
+                    and any(key == "provider" for key, *_ in rows_now())
+                )
+
+            while not landed():
                 if time.monotonic() - start > 300:
                     raise AssertionError(
                         f"no Email Provider row after 300s: {rows_now()}"
@@ -339,7 +355,7 @@ def main():
 
         ok = run.step("Log in as admin", login)
         ok = ok and run.step(
-            "Apps > Filters > Pantalytics Apps shows Mail Pro", apps_filter
+            "Apps > Pantalytics Apps (side panel) shows Mail Pro", apps_filter
         )
         ok = ok and run.step("Activate on Mail Pro opens the approval page", activate)
         ok = ok and run.step("Approve: back in Odoo, connected", approve)
