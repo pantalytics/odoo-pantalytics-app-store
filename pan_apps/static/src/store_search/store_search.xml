@@ -2,6 +2,9 @@
 <templates xml:space="preserve">
     <t t-name="pan_apps.StoreSearch">
         <Layout className="'o_pan_store_search h-100 overflow-auto'" display="display">
+            <t t-set-slot="layout-buttons">
+                <button type="button" class="btn btn-secondary o_pan_store_add_github" t-on-click="addFromGithub">Add an unlisted app</button>
+            </t>
             <div class="container py-3">
                 <div class="visually-hidden o_pan_store_announce" role="status" aria-live="polite" t-esc="state.announce"/>
                 <div class="input-group mb-2">

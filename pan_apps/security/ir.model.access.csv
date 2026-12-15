@@ -4,3 +4,4 @@ access_pan_apps_idea_admin,pan.apps.idea admin,model_pan_apps_idea,base.group_sy
 access_pan_apps_idea_propose_admin,pan.apps.idea.propose admin,model_pan_apps_idea_propose,base.group_system,1,1,1,1
 access_pan_apps_entitlement_admin,pan.apps.entitlement admin,model_pan_apps_entitlement,base.group_system,1,0,0,0
 access_pan_apps_store_pending_admin,pan.apps.store.pending admin,model_pan_apps_store_pending,base.group_system,1,1,1,1
+access_pan_apps_repo_add_admin,pan.apps.repo.add admin,model_pan_apps_repo_add,base.group_system,1,1,1,1
