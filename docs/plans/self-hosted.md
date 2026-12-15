@@ -38,7 +38,9 @@ addons path: `<data_dir>/addons/<series>` (`tools.config.addons_data_dir`).
 Odoo creates it, its user can write it, and in Docker it lives on the data
 volume, so it survives a restart and an image update. `pan_apps` unpacks an
 app there, refreshes the module list and installs it. No restart is needed
-for a single server. Python is loaded from disk by each worker when the
+for a single server. The folder is shared by every Odoo with the same
+`data_dir`, so an install or update is refused when another database uses
+it (19.0.1.10.2, README "One database per data_dir"). Python is loaded from disk by each worker when the
 registry reloads.
 
 **Where the code comes from.** Straight from GitHub: all our app
