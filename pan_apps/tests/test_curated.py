@@ -105,13 +105,14 @@ class TestCuratedApps(TransactionCase):
         for xmlid in ("base.menu_third_party", "base.menu_theme_store"):
             self.assertIn(no_one, self.env.ref(xmlid).group_ids)
 
-    def test_the_store_choice_is_odoos_apps_block_in_the_side_panel(self):
-        """All, Pantalytics Apps, Official Apps, Industries: Odoo's own APPS
-        block, ours first. Not a second copy in the search bar's filters."""
+    def test_the_store_choice_is_a_filter_in_the_search_bar(self):
         arch = self.env["ir.module.module"].get_view(view_type="search")["arch"]
         tree = etree.fromstring(arch)
-        self.assertTrue(tree.xpath("//searchpanel/field[@name='module_type']"))
-        self.assertFalse(tree.xpath("//filter[@name='pantalytics']"))
+        self.assertFalse(tree.xpath("//searchpanel/field[@name='module_type']"))
+        filters = {f.get("name"): f.get("string") for f in tree.xpath("//filter")}
+        self.assertEqual(filters.get("pantalytics"), "Pantalytics Apps")
+        self.assertIn("official", filters)
+        self.assertIn("industries", filters)
 
     def test_an_installed_card_says_installed(self):
         """Odoo's card shows Installed under a variable only its dropdown

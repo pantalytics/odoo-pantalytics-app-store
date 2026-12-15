@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The new customer route for Mail Pro, end to end, in a real browser:
-# Apps, Pantalytics Apps in the side panel, Activate on Mail Pro, Approve on the
+# Apps, Filters > Pantalytics Apps, Activate on Mail Pro, Approve on the
 # platform's page, back in Odoo, Mail Pro downloaded from GitHub and
 # installed, its Settings card, and the Email Provider row once its signed
 # entitlement arrived through pan_apps' heartbeat.

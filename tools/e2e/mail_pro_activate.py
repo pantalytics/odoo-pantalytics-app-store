@@ -164,7 +164,7 @@ def main():
             return run.shot("logged-in")
 
         def apps_filter():
-            """Apps, then Pantalytics Apps in the side panel's APPS block.
+            """Apps, then Filters > Pantalytics Apps in the search box.
             pan_apps reads the catalog at install; were it not there yet, a
             person reloads."""
             waited = time.monotonic()
@@ -173,10 +173,11 @@ def main():
                 page.goto(f"{base}/odoo/apps", wait_until="domcontentloaded")
                 page.wait_for_selector(".o_kanban_renderer", timeout=60000)
                 page.wait_for_timeout(1000)
+                page.click(".o_searchview_dropdown_toggler")
                 page.click(
-                    '.o_search_panel_section:has-text("Apps") '
-                    '.o_search_panel_label:has-text("Pantalytics Apps")'
+                    '.o-dropdown--menu .o_menu_item:has-text("Pantalytics Apps")'
                 )
+                page.keyboard.press("Escape")
                 page.wait_for_timeout(1500)
                 if page.query_selector(card):
                     break
@@ -190,15 +191,15 @@ def main():
             seconds = time.monotonic() - waited
             if seconds > 5:
                 run.finding(
-                    "Apps > Pantalytics Apps",
+                    "Apps > Filters > Pantalytics Apps",
                     f"no Mail Pro card for {seconds:.0f}s; nothing says the store "
                     f"is being read ({shown_first})",
                     seconds,
                     "pan_apps/models/ir_module_module.py _cron_sync: the catalog is "
                     "read only by the 1-minute cron, not on opening Apps",
                 )
-            panel = run.visible_text(".o_search_panel_section", 120)
-            return f"{run.shot('apps-pantalytics-panel')} (waited {seconds:.0f}s; side panel {panel})"
+            facets = run.visible_text(".o_searchview_facet", 100)
+            return f"{run.shot('apps-pantalytics-filter')} (waited {seconds:.0f}s; search {facets})"
 
         def activate():
             button = page.query_selector(
@@ -355,7 +356,7 @@ def main():
 
         ok = run.step("Log in as admin", login)
         ok = ok and run.step(
-            "Apps > Pantalytics Apps (side panel) shows Mail Pro", apps_filter
+            "Apps > Filters > Pantalytics Apps shows Mail Pro", apps_filter
         )
         ok = ok and run.step("Activate on Mail Pro opens the approval page", activate)
         ok = ok and run.step("Approve: back in Odoo, connected", approve)
