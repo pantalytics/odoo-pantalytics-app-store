@@ -5,7 +5,8 @@
 // and installs; elsewhere an installable result points to the Pantalytics
 // panel.
 // Odoo 20 runs Owl 3: props come from `useProps`, `proxy` and `signal.ref`
-// stand where Owl 2 had useState and useRef, and the templates say `this.`.
+// stand where Owl 2 had useState and useRef, and the templates say `this.`. Icons are `oi` with
+// `data-icon`: FontAwesome is not in its backend.
 import {
     Component,
     onMounted,

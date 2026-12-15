@@ -152,7 +152,7 @@ def main():
         page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
         run = Run(page, base, args.shots)
         # The catalog's name, then the manifest's once it is installed.
-        card = '.o_kanban_record:has(main[title^="Mail Pro"])'
+        card = '.o_kanban_record:has([title^="Mail Pro"])'
         state = {}
 
         def login():
