@@ -2,8 +2,8 @@
 <odoo>
     <!-- Settings, Pantalytics Apps: one column, one card of rows (the brand's
          Odoo UI, deviation 7). A switch is a toggle in its row and waits for
-         Save. The Pantalytics Account and GitHub are each administrator's
-         own: Preferences, tab Pantalytics (res_users_views.xml). -->
+         Save. The company's connection and GitHub are here; an administrator's
+         own account is in Preferences, tab Pantalytics (res_users_views.xml). -->
     <record id="res_config_settings_view_form" model="ir.ui.view">
         <field name="name">Settings: Pantalytics Apps</field>
         <field name="model">res.config.settings</field>
@@ -14,7 +14,25 @@
                     <block title="Pantalytics Apps" name="pan_apps_container">
                         <div class="col-12 o_pan_apps_settings">
                             <field name="pan_apps_copy" invisible="1"/>
+                            <field name="pan_apps_connected" invisible="1"/>
                             <div class="list-group">
+                                <a name="action_pan_apps_connect" type="object" invisible="pan_apps_connected"
+                                   class="list-group-item list-group-item-action d-flex align-items-center gap-3 o_pan_apps_row o_pan_apps_connect">
+                                    <div class="flex-grow-1 text-truncate">Pantalytics</div>
+                                    <span class="text-muted text-nowrap">Not Connected</span>
+                                    <i class="oi text-muted" data-icon="chevron_right" aria-hidden="true"/>
+                                </a>
+                                <div invisible="not pan_apps_connected"
+                                     class="list-group-item d-flex align-items-center gap-3 o_pan_apps_row o_pan_apps_workspace">
+                                    <div class="flex-grow-1 text-truncate">Pantalytics</div>
+                                    <field name="pan_apps_workspace" class="text-muted text-nowrap"/>
+                                </div>
+                                <a name="action_pan_apps_github" type="object"
+                                   class="list-group-item list-group-item-action d-flex align-items-center gap-3 o_pan_apps_row o_pan_apps_github">
+                                    <div class="flex-grow-1 text-truncate">GitHub</div>
+                                    <field name="pan_apps_github" class="text-muted text-nowrap"/>
+                                    <i class="oi text-muted" data-icon="chevron_right" aria-hidden="true"/>
+                                </a>
                                 <div class="list-group-item d-flex align-items-center gap-3 o_pan_apps_row o_pan_apps_auto_update">
                                     <label for="pan_apps_auto_update" string="Automatic Updates" class="flex-grow-1 mb-0 fw-normal"/>
                                     <field name="pan_apps_auto_update" widget="boolean_toggle" nolabel="1"
@@ -28,10 +46,6 @@
                             </div>
                             <div class="small text-muted mt-2 o_pan_apps_copy" invisible="not pan_apps_copy">
                                 This database is a copy. Install apps on the production database.
-                            </div>
-                            <div class="small text-muted mt-2 o_pan_apps_preferences_help">
-                                <button name="action_pan_apps_preferences" type="object" class="btn btn-link p-0 align-baseline"
-                                        string="Sign in to Pantalytics and connect GitHub under Preferences, tab Pantalytics."/>
                             </div>
                             <div class="small text-muted mt-2 o_pan_apps_usage_help">
                                 Anonymous Usage counts installs and updates of Pantalytics apps without saying who: a random number for this database, the app, its version and the Odoo version.
