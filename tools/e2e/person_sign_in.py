@@ -81,7 +81,7 @@ def main():
         def open_tab():
             page.goto(f"{base}/odoo", wait_until="domcontentloaded")
             page.wait_for_selector(".o_main_navbar", timeout=60000)
-            page.click(".o_user_menu button, .o_user_menu .dropdown-toggle")
+            page.click("button.o_user_menu, .o_user_menu button")
             page.click('.o-dropdown--menu .dropdown-item:has-text("Preferences")')
             page.click('.o_notebook .nav-link:has-text("Pantalytics")')
             page.wait_for_selector(f"{ROW}:visible", timeout=30000)
