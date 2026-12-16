@@ -16,6 +16,9 @@ jobs:
       - name: Version bump
         if: github.event_name == 'pull_request'
         run: BASE_REF="origin/${{ github.base_ref }}" tools/ci_version_bump.sh
+      - name: 18.0 and 20.0 carry this release
+        if: github.event_name == 'pull_request' && github.base_ref == '19.0'
+        run: tools/ci_series_level.sh
 
   test:
     runs-on: ubuntu-latest
