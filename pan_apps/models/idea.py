@@ -45,6 +45,9 @@ REFUSALS = {
     "not_paying": "Only workspaces on a paid plan can propose ideas and vote. You can upgrade under Billing at Pantalytics.",
     "no_workspace": "This Odoo is not part of a Pantalytics workspace. Connect it again in Settings, Pantalytics Apps.",
     "staging": "This database is a copy. Propose and vote from the production database.",
+    "about": "Choose what the idea is about.",
+    "state": "Pantalytics could not read this list. Open Ideas again.",
+    "steward_unconfigured": "Ideas are not open yet. Try again later.",
 }
 COPY_MESSAGE = REFUSALS["staging"]
 
@@ -165,9 +168,10 @@ class PanAppsIdea(models.Model):
             },
         }
 
-    @api.model
     def action_propose(self):
-        """The Propose button: a dialog for the title and the problem."""
+        """The Propose button, a header button of the list: a dialog for
+        what the idea is about, the title and the problem. Not an
+        `api.model`: a button sends the (empty) selection as `ids`."""
         self._refuse_on_copy()
         self._pan_link()
         return {

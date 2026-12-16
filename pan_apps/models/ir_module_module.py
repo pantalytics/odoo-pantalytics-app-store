@@ -41,7 +41,7 @@ from odoo.modules.module import Manifest
 
 from . import platform
 from .ir_module_module_self import CONNECT_MESSAGE
-from .link import NO_PERSON, REFUSALS, remember_notice
+from .link import NO_PERSON, NOT_NOW, REFUSALS, remember_notice
 from .link_sign_in import INSTALL_AFTER_CONNECT_PARAM
 
 _logger = logging.getLogger(__name__)
@@ -194,7 +194,8 @@ class IrModuleModule(models.Model):
         except platform.PlatformError as error:
             raise UserError(str(error)) from error
         if code != 200:
-            raise UserError(_("Pantalytics did not answer (HTTP %s).", code))
+            _logger.warning("[Apps] the catalog answered HTTP %s", code)
+            raise UserError(_(NOT_NOW))
         self._pan_apply_store(answer, catalog=True)
 
     @api.model

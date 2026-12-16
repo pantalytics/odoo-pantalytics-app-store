@@ -122,6 +122,13 @@ REFUSALS = {
 }
 
 
+#: Any answer this module has no sentence for: the code goes to the log,
+#: never to the screen.
+NOT_NOW = "Pantalytics could not do this right now. Try again in a few minutes."
+#: A second start within the platform's floor (429).
+TOO_MANY = "Too many tries. Wait a minute and try again."
+
+
 #: A search is not about one app: its own sentences for these refusals.
 SEARCH_REFUSALS = {
     "busy": "Pantalytics is busy with this Odoo right now. Try again in a minute.",
@@ -130,7 +137,20 @@ SEARCH_REFUSALS = {
 }
 
 
-class StoreRefused(UserError):
+class Refusal(UserError):
+    """A UserError of ours that the screen shows as Odoo's own warning.
+
+    The web client picks the dialog by the exception's class name and knows
+    only Odoo's own (web/static/src/core/errors/error_handlers.js), so a
+    subclass would open the error dialog with a traceback. It falls back to
+    `context["exception_class"]`, which names UserError here."""
+
+    def __init__(self, message):
+        super().__init__(message)
+        self.context = {"exception_class": "odoo.exceptions.UserError"}
+
+
+class StoreRefused(Refusal):
     """The platform refused a store call. `status` is its code, for a
     caller that handles some refusals itself."""
 
@@ -139,7 +159,7 @@ class StoreRefused(UserError):
         self.status = status
 
 
-class NoAnswerInTime(UserError):
+class NoAnswerInTime(Refusal):
     """The request reached Pantalytics but no answer came in time: it may
     be doing what it was asked."""
 
@@ -222,12 +242,8 @@ class PanAppsLink(models.Model):
             start["staging"] = True
         code, body = self._call(platform.LINK_PREFIX + "/start", start)
         if code != 200 or body.get("status") != "started":
-            raise UserError(
-                _(
-                    "Pantalytics did not accept the request (HTTP %s). Try again later.",
-                    code,
-                )
-            )
+            _logger.warning("[Apps] pairing start answered HTTP %s: %s", code, body)
+            raise UserError(_(TOO_MANY) if code == 429 else _(NOT_NOW))
         link.sudo().write(
             {
                 "status": "pending",
@@ -423,11 +439,10 @@ class PanAppsLink(models.Model):
             and not (refusals or {}).get(status)
         ):
             raise StoreRefused(said.strip()[:500], status)
-        message = (
-            (refusals or {}).get(status)
-            or REFUSALS.get(status)
-            or _("Pantalytics answered HTTP %s.", code)
-        )
+        message = (refusals or {}).get(status) or REFUSALS.get(status)
+        if not message:
+            _logger.warning("[Apps] %s answered HTTP %s (%r)", path, code, status)
+            message = NOT_NOW
         raise StoreRefused(_(message), status)
 
     # ---- the open store --------------------------------------------------
@@ -578,13 +593,14 @@ class PanAppsLink(models.Model):
                 }
             )
             return
+        if code == 429 and body.get("status") == "too_soon":
+            # One within the platform's minute (pairing just sent one): no
+            # news, the last answer stands.
+            self.sudo().write({"last_check": now})
+            return
         if code != 200:
-            self.sudo().write(
-                {
-                    "last_check": now,
-                    "last_error": _("Heartbeat failed (HTTP %s).", code),
-                }
-            )
+            _logger.warning("[Apps] heartbeat answered HTTP %s", code)
+            self.sudo().write({"last_check": now, "last_error": _(NOT_NOW)})
             return
         payload = body.get("entitlement") or {}
         if not platform.verify_signature(

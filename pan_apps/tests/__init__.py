@@ -9,6 +9,7 @@ from . import (
     test_listing,  # noqa: F401
     test_pan_apps,  # noqa: F401
     test_person,  # noqa: F401
+    test_plain_errors,  # noqa: F401
     test_preferences,  # noqa: F401
     test_self_install,  # noqa: F401
     test_sign_in_button,  # noqa: F401

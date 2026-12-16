@@ -106,6 +106,7 @@ from odoo.service.server import cron_database_list
 from odoo.sql_db import connection_info_for
 
 from . import fresh_code, platform, self_install
+from .link import Refusal
 
 _logger = logging.getLogger(__name__)
 
@@ -300,7 +301,7 @@ def reset_interrupted_locked(cr):
         return reset
 
 
-class Busy(UserError):
+class Busy(Refusal):
     """Another module operation is pending: try again at the next run."""
 
 
@@ -592,10 +593,11 @@ class IrModuleModule(models.Model):
         scheduled action running (an install may rewrite its row)."""
         others = self._pan_other_operations(exclude)
         if others:
+            _logger.info("[Apps] waiting for module operations: %s", others[:5])
             raise Busy(
                 _(
-                    "Odoo is processing another module operation (%s); it is tried again in a minute.",
-                    ", ".join(others[:5]),
+                    "Odoo is busy installing or updating another app. "
+                    "This starts again by itself in a minute."
                 )
             )
         try:
@@ -603,7 +605,10 @@ class IrModuleModule(models.Model):
                 self.env.cr.execute("SELECT id FROM ir_cron FOR UPDATE NOWAIT")
         except psycopg2.OperationalError as error:
             raise Busy(
-                _("A scheduled action is running; it is tried again in a minute.")
+                _(
+                    "Odoo is busy with another task. "
+                    "This starts again by itself in a minute."
+                )
             ) from error
 
     @api.model
@@ -1062,9 +1067,7 @@ class IrModuleModule(models.Model):
         except psycopg2.OperationalError as error:
             cr.rollback()
             raise Busy(
-                _(
-                    "Odoo is processing another module operation or a scheduled action; try again in a minute."
-                )
+                _("Odoo is busy with another task. Try again in a minute.")
             ) from error
         cr.execute("SELECT name, state FROM ir_module_module")
         before = dict(cr.fetchall())

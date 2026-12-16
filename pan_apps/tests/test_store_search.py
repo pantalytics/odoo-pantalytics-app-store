@@ -209,7 +209,11 @@ class TestStoreSearch(PanAppsCase):
         for code, answer, sentence in (
             (429, {"status": "too_soon"}, REFUSALS["too_soon"]),
             (403, {"status": "staging"}, REFUSALS["staging"]),
-            (500, {}, "Pantalytics answered HTTP 500."),
+            (
+                500,
+                {},
+                "Pantalytics could not do this right now. Try again in a few minutes.",
+            ),
         ):
             self.platform.answers[platform.SEARCH_PATH] = (code, answer)
             got = self.Link.search_store("queue")
@@ -403,7 +407,11 @@ class TestStoreInstall(PanAppsCase):
             (409, {"status": "busy"}, STORE_REFUSALS["busy"]),
             (502, {"status": "host_error"}, REFUSALS["host_error"]),
             (502, {"status": "host_refused"}, REFUSALS["host_refused"]),
-            (500, {}, "Pantalytics answered HTTP 500."),
+            (
+                500,
+                {},
+                "Pantalytics could not do this right now. Try again in a few minutes.",
+            ),
         )
         for code, answer, sentence in cases:
             if answer.get("status") in REPLAN:

@@ -123,6 +123,7 @@
                     </list>
                 </field>
                 <group>
+                    <field name="about" string="About"/>
                     <field name="title" placeholder="Payslips for part-timers"/>
                     <field name="problem" placeholder="What is hard today, and for whom?"/>
                 </group>
