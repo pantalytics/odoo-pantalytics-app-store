@@ -227,3 +227,13 @@ class TestRepoAdd(PanAppsCase):
         with self.assertRaisesRegex(UserError, "copy"):
             self._wizard(REPO).action_add()
         self.assertEqual(self.platform.calls, [])
+
+
+@tagged("post_install", "-at_install")
+class TestAppsButton(PanAppsCase):
+    def test_apps_always_shows_add_an_unlisted_app(self):
+        arch = self.env["ir.module.module"].get_views([(False, "kanban")])["views"][
+            "kanban"
+        ]["arch"]
+        self.assertIn("Add an unlisted app", arch)
+        self.assertIn('display="always"', arch)
