@@ -138,11 +138,14 @@ class TestSignIn(PersonCase):
         self.platform.persons.clear()
         action = self._as(self.ann).action_pan_apps_sign_in()
         self.assertEqual(
-            (action["type"], action["url"], action["target"]),
+            (action["type"], action["tag"], action["params"]),
             (
-                "ir.actions.act_url",
-                "https://mcp.example.com/admin/person?code=WXYZ-5678",
-                "self",
+                "ir.actions.client",
+                "pan_apps_person_sign_in",
+                {
+                    "url": "https://mcp.example.com/admin/person?code=WXYZ-5678",
+                    "interval": 5,
+                },
             ),
         )
         method, path, body, key = self.platform.calls[-1]
@@ -151,8 +154,8 @@ class TestSignIn(PersonCase):
         self.assertIn("module_version", body)
         self.assertIsNone(self.platform.persons[-1])
         self.assertEqual(self.ann.sudo().pan_apps_person_token, "person-token")
-        # not approved yet: the way back finds nothing to collect
-        self.assertFalse(self._as(self.ann)._pan_apps_person_poll())
+        # not approved yet: the popup's opener is told to keep waiting
+        self.assertEqual(self._as(self.ann).pan_apps_person_check(), "waiting")
         self.assertEqual(self.platform.calls[-1][2]["device_token"], "person-token")
         self.assertFalse(self.ann.sudo().pan_apps_person_key)
         # approved: the key is Ann's, and the store is read for her
@@ -170,7 +173,7 @@ class TestSignIn(PersonCase):
             github="connected",
             github_url=PAGE,
         )
-        self.assertTrue(self._as(self.ann)._pan_apps_person_poll())
+        self.assertEqual(self._as(self.ann).pan_apps_person_check(), "signed_in")
         ann = self.ann.sudo()
         self.assertEqual(
             (
@@ -192,9 +195,19 @@ class TestSignIn(PersonCase):
             410,
             {"status": "expired"},
         )
-        self.assertFalse(self._as(self.ann)._pan_apps_person_poll())
+        self.assertEqual(self._as(self.ann).pan_apps_person_check(), "ended")
         self.assertFalse(self.ann.sudo().pan_apps_person_token)
         self.assertEqual(self.Link.current().status, "active")
+
+    def test_the_check_is_an_administrators_own(self):
+        self._connect()
+        with self.assertRaises(AccessError):
+            self._as(self.eve).pan_apps_person_check()
+        with self.assertRaises(AccessError):
+            self.bob.with_user(self.ann).pan_apps_person_check()
+        self.assertEqual(self._as(self.ann).pan_apps_person_check(), "ended")
+        self._sign_in(self.ann)
+        self.assertEqual(self._as(self.ann).pan_apps_person_check(), "signed_in")
 
     def test_only_an_administrator_signs_in_for_themselves(self):
         self._connect()
@@ -217,7 +230,14 @@ class TestSignOut(PersonCase):
         self._connect()
         self._sign_in(self.ann)
         action = self._as(self.ann).action_pan_apps_sign_out()
-        self.assertEqual(action["tag"], "reload")
+        self.assertEqual(
+            (action["res_model"], action["res_id"], action["view_id"]),
+            (
+                "res.users",
+                self.ann.id,
+                self.env.ref("pan_apps.view_users_form_pan_apps").id,
+            ),
+        )
         self.assertEqual(self.platform.paths()[-1], platform.PERSON_SIGN_OUT_PATH)
         self.assertEqual(self.platform.persons[-1], PERSON)
         ann = self.ann.sudo()

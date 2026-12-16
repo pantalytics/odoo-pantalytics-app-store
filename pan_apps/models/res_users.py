@@ -31,6 +31,8 @@ _logger = logging.getLogger(__name__)
 
 #: Where Sign In was pressed, for the way back from the approval page.
 PERSON_BACK_KEY = "pan_apps_person_back"
+#: The client action that opens the approval page in a popup and waits.
+SIGN_IN_TAG = "pan_apps_person_sign_in"
 #: The longest person key, name or address kept.
 MAX_KEY = 128
 MAX_TEXT = 200
@@ -118,7 +120,7 @@ class ResUsers(models.Model):
         if not link or link.status != "active":
             return Link.action_connect()
         if self._pan_apps_person_poll():
-            return {"type": "ir.actions.client", "tag": "reload"}
+            return self.action_pan_apps_preferences()
         answer = link.store_call(
             platform.PERSON_START_PATH,
             {"module_version": Link._module_version()},
@@ -142,7 +144,28 @@ class ResUsers(models.Model):
             request.session[PERSON_BACK_KEY] = (
                 self.env.context.get("pan_apps_back") or _referer_path() or False
             )
-        return {"type": "ir.actions.act_url", "url": url, "target": "self"}
+        interval = answer.get("interval_seconds")
+        return {
+            "type": "ir.actions.client",
+            "tag": SIGN_IN_TAG,
+            "params": {
+                "url": url,
+                "interval": interval if isinstance(interval, int) else 0,
+            },
+        }
+
+    def pan_apps_person_check(self):
+        """What the sign-in popup's opener asks while it waits
+        (static/src/person_sign_in.js): "signed_in", "waiting", or "ended"
+        when there is no sign-in under way any more."""
+        self._pan_apps_check_self()
+        if self.sudo().pan_apps_person_key:
+            return "signed_in"
+        if not self.sudo().pan_apps_person_token:
+            return "ended"
+        if self._pan_apps_person_poll():
+            return "signed_in"
+        return "waiting" if self.sudo().pan_apps_person_token else "ended"
 
     def action_pan_apps_sign_out(self):
         """Revoke the person key at the platform and forget it here. Signed
@@ -159,7 +182,8 @@ class ResUsers(models.Model):
                     "[Apps] the platform was not told of a sign-out: %s", error
                 )
         self.sudo()._pan_apps_forget_person()
-        return {"type": "ir.actions.client", "tag": "reload"}
+        # Preferences is a dialog: a reload would close it. Open it again.
+        return self.action_pan_apps_preferences()
 
     @api.model
     def action_pan_apps_preferences(self):

@@ -14,6 +14,11 @@ sends the browser back to the Odoo that started it
 (`<odoo_url>/pan_apps/pantalytics/return`, the platform's 303), and the
 poll hands over the key once approved, never before.
 
+A person signing in on the paired Odoo runs the same way: person/start
+names `/person` on this stub, Sign in there marks it approved and sends the
+browser to `<odoo_url>/pan_apps/pantalytics/person/return` (the platform's
+person_page 303), and person/poll hands over the person key once.
+
 With `PAN_STUB_PRIVATE_KEY` (base64 Ed25519; `keygen` prints a pair) it
 also answers the connected routes: the heartbeat with a signed pan_apps
 entitlement and a signed one for each app section it carries (Mail Pro's
@@ -43,6 +48,12 @@ USER_CODE = "E2E-0000"
 PUBLIC_URL = (os.environ.get("STUB_PUBLIC_URL") or "").rstrip("/")
 # The pairing as the platform keeps it: which Odoo started it, approved or not.
 PAIRING = {"odoo_url": "", "approved": False}
+# A person signing in on the paired Odoo (docs/plans/per-person-sign-in.md):
+# approved on /person, collected once by person/poll.
+PERSON_TOKEN = "e2e-person-token"
+PERSON_CODE = "E2E-1111"
+PERSON_KEY = "pp_e2e_person_key"
+PERSON = {"approved": False, "collected": False}
 LOCK = threading.Lock()
 DATA = Path(".")
 
@@ -114,6 +125,17 @@ button{{font-size:1rem;padding:.5rem 1.5rem}}</style></head>
 <p><small>e2e stub platform</small></p></body></html>"""
 
 
+PERSON_PAGE = """<!doctype html>
+<html><head><meta charset="utf-8"><title>Sign in from Odoo</title>
+<style>body{{font:16px system-ui;max-width:28rem;margin:3rem auto}}
+button{{font-size:1rem;padding:.5rem 1.5rem}}</style></head>
+<body><h1>Sign in from Odoo</h1>
+<p>Sign in on <b id="odoo">{odoo}</b> as <b>ann@example.com</b>.</p>
+<form method="post" action="/person"><input type="hidden" name="code" value="{code}">
+<button id="sign-in" type="submit">Sign in</button></form>
+<p><small>e2e stub platform</small></p></body></html>"""
+
+
 class Handler(BaseHTTPRequestHandler):
     def _record(self, body):
         with (DATA / "calls.jsonl").open("a", encoding="utf-8") as calls:
@@ -151,6 +173,12 @@ class Handler(BaseHTTPRequestHandler):
                 code=html.escape(code), odoo=html.escape(PAIRING["odoo_url"])
             )
             self._send(200, page.encode(), "text/html; charset=utf-8")
+        elif parts.path == "/person":
+            code = (parse_qs(parts.query).get("code") or [""])[0]
+            page = PERSON_PAGE.format(
+                code=html.escape(code), odoo=html.escape(PAIRING["odoo_url"])
+            )
+            self._send(200, page.encode(), "text/html; charset=utf-8")
         else:
             self._answer(404, {"error": "not here"})
 
@@ -166,6 +194,17 @@ class Handler(BaseHTTPRequestHandler):
             # The platform's link_page.approve: 303 to the Odoo's return route.
             self._send(
                 303, headers=[("Location", f"{back}/pan_apps/pantalytics/return")]
+            )
+            return
+        if path == "/person":
+            self._record(raw.decode("utf-8", "replace"))
+            with LOCK:
+                PERSON["approved"] = True
+                back = PAIRING["odoo_url"]
+            # The platform's person_page: 303 to the Odoo's person return route.
+            self._send(
+                303,
+                headers=[("Location", f"{back}/pan_apps/pantalytics/person/return")],
             )
             return
         try:
@@ -199,6 +238,43 @@ class Handler(BaseHTTPRequestHandler):
                 approved = PAIRING["approved"]
             if approved and body.get("device_token") == DEVICE_TOKEN:
                 self._answer(200, {"status": "linked", "key": KEY})
+            else:
+                self._answer(200, {"status": "pending"})
+        elif path == "/api/v1/apps/person/start":
+            with LOCK:
+                PERSON.update(approved=False, collected=False)
+            verify = (
+                f"{PUBLIC_URL}/person" if PUBLIC_URL else "https://example.com/person"
+            )
+            self._answer(
+                200,
+                {
+                    "status": "started",
+                    "user_code": PERSON_CODE,
+                    "verify_url": verify,
+                    "verify_url_complete": f"{verify}?code={PERSON_CODE}",
+                    "device_token": PERSON_TOKEN,
+                    "interval_seconds": 2,
+                },
+            )
+        elif path == "/api/v1/apps/person/poll":
+            with LOCK:
+                ready = PERSON["approved"] and not PERSON["collected"]
+                done = PERSON["collected"]
+                if ready and body.get("device_token") == PERSON_TOKEN:
+                    PERSON["collected"] = True
+            if done:
+                self._answer(409, {"status": "collected"})
+            elif ready:
+                self._answer(
+                    200,
+                    {
+                        "status": "approved",
+                        "person_key": PERSON_KEY,
+                        "name": "Ann Example",
+                        "email": "ann@example.com",
+                    },
+                )
             else:
                 self._answer(200, {"status": "pending"})
         elif path == "/api/v1/apps/heartbeat" and signs:
