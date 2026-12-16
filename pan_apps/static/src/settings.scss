@@ -1,0 +1,15 @@
+// Settings, Pantalytics Apps: one column of at most 46rem, one card of rows
+// (views/res_config_settings_views.xml). Odoo's own list-group otherwise.
+.o_pan_apps_settings {
+    max-width: 46rem;
+    .o_pan_apps_row {
+        min-height: 3rem;  // a finger hits it on a phone
+        > :first-child {
+            min-width: 0;  // the label takes the room, the value its own width
+        }
+        > .o_field_widget {
+            width: auto;
+            flex: 0 0 auto;
+        }
+    }
+}

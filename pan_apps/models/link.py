@@ -326,12 +326,15 @@ class PanAppsLink(models.Model):
         refusals=None,
         quiet=(),
         timeout=platform.TIMEOUT,
+        platform_message=False,
     ):
         """One call of the store routes with this database's key. Returns
         the answer, or raises UserError with what the refusal means:
-        `refusals` first (a screen's own sentences), then REFUSALS. A status
-        in `quiet` is a state the caller handles, not a failure: it returns
-        None. A refusal raises StoreRefused, which carries its status."""
+        `refusals` first (a screen's own sentences), then, with
+        `platform_message`, the refusal's own `message` (a route that words
+        its refusals itself), then REFUSALS. A status in `quiet` is a state
+        the caller handles, not a failure: it returns None. A refusal raises
+        StoreRefused, which carries its status."""
         self.ensure_one()
         key = self.sudo().key
         if self.status != "active" or not key:
@@ -356,6 +359,15 @@ class PanAppsLink(models.Model):
             self.sudo().write(
                 {"status": "revoked" if status == "revoked" else "invalid"}
             )
+        said = answer.get("message")
+        if (
+            platform_message
+            and isinstance(said, str)
+            and said.strip()
+            and status not in ("revoked", "invalid", "wrong_database")
+            and not (refusals or {}).get(status)
+        ):
+            raise StoreRefused(said.strip()[:500], status)
         message = (
             (refusals or {}).get(status)
             or REFUSALS.get(status)
