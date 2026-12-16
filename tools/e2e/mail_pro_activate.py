@@ -202,7 +202,7 @@ def main():
             return f"{run.shot('apps-pantalytics-filter')} (waited {seconds:.0f}s; search {facets})"
 
         def find_apps():
-            """Find more apps draws its page: a script that does not load on
+            """Find More Apps draws its page: a script that does not load on
             this Odoo leaves the action unknown."""
             page.goto(f"{base}/odoo/find-apps", wait_until="domcontentloaded")
             page.wait_for_selector(
@@ -374,7 +374,7 @@ def main():
         ok = ok and run.step(
             "Apps > Filters > Pantalytics Apps shows Mail Pro", apps_filter
         )
-        ok = ok and run.step("Find more apps opens, no console errors", find_apps)
+        ok = ok and run.step("Find More Apps opens, no console errors", find_apps)
         ok = ok and run.step("Activate on Mail Pro opens the approval page", activate)
         ok = ok and run.step("Approve: back in Odoo, connected", approve)
         ok = ok and run.step("Mail Pro downloaded and installed", installed)
