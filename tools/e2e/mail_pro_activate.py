@@ -152,7 +152,7 @@ def main():
         page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
         run = Run(page, base, args.shots)
         # The catalog's name, then the manifest's once it is installed.
-        card = '.o_kanban_record:has(main[title^="Mail Pro"])'
+        card = '.o_kanban_record:has([title^="Mail Pro"])'
         state = {}
 
         def login():
@@ -200,6 +200,22 @@ def main():
                 )
             facets = run.visible_text(".o_searchview_facet", 100)
             return f"{run.shot('apps-pantalytics-filter')} (waited {seconds:.0f}s; search {facets})"
+
+        def find_apps():
+            """Find More Apps draws its page: a script that does not load on
+            this Odoo leaves the action unknown."""
+            page.goto(f"{base}/odoo/find-apps", wait_until="domcontentloaded")
+            page.wait_for_selector(
+                ".o_pan_store_search input.o_pan_store_query", timeout=30000
+            )
+            page.wait_for_selector(
+                ".o_pan_store_message, .o_pan_store_result", timeout=30000
+            )
+            note = f"{run.shot('find-more-apps')} says {run.visible_text('.o_pan_store_message')}"
+            if run.console:
+                raise AssertionError(f"browser console errors: {run.console}")
+            apps_filter()
+            return note
 
         def activate():
             button = page.query_selector(
@@ -358,6 +374,7 @@ def main():
         ok = ok and run.step(
             "Apps > Filters > Pantalytics Apps shows Mail Pro", apps_filter
         )
+        ok = ok and run.step("Find More Apps opens, no console errors", find_apps)
         ok = ok and run.step("Activate on Mail Pro opens the approval page", activate)
         ok = ok and run.step("Approve: back in Odoo, connected", approve)
         ok = ok and run.step("Mail Pro downloaded and installed", installed)
@@ -401,7 +418,7 @@ def main():
             indent=2,
         )
     )
-    sys.exit(0 if all(r[0] for r in run.results) and len(run.results) == 7 else 1)
+    sys.exit(0 if all(r[0] for r in run.results) and len(run.results) == 8 else 1)
 
 
 if __name__ == "__main__":
