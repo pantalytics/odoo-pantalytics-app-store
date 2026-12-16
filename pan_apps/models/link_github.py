@@ -23,7 +23,8 @@ older platform) leaves adding on, as before the platform said; a state the
 platform refuses with `not_hosted` turns it off.
 """
 
-from odoo import api, models
+from odoo import _, api, models
+from odoo.exceptions import UserError
 
 GITHUB_STATES = ("connected", "not_connected")
 GITHUB_PARAM = "pan_apps.github"
@@ -170,3 +171,32 @@ class PanAppsLinkGithub(models.Model):
             return []
         value = self.env["ir.config_parameter"].sudo().get_param(GITHUB_ACCOUNTS_PARAM)
         return [login for login in (value or "").split(",") if login]
+
+    @api.model
+    def github_status(self):
+        """The GitHub row's value: the accounts connected, or Not Connected."""
+        if self.github_state()[0] != "connected":
+            return _("Not Connected")
+        accounts = ", ".join(self.github_accounts())
+        return _("Connected · %s", accounts) if accounts else _("Connected")
+
+    @api.model
+    def action_github(self):
+        """The platform's page where the workspace's GitHub is connected, in
+        a new tab. Not connected to Pantalytics yet: that first."""
+        self._check_admin()
+        link = self.current()
+        if not link or link.status != "active":
+            return self.action_connect()
+        _state, url = self.github_state()
+        if not url:
+            # The platform says where on the next read of the store.
+            self.env["ir.module.module"]._pan_sync_guarded()
+            _state, url = self.github_state()
+        if not url:
+            raise UserError(
+                _(
+                    "Pantalytics did not say where to connect GitHub. Try again in a minute."
+                )
+            )
+        return {"type": "ir.actions.act_url", "url": url, "target": "new"}

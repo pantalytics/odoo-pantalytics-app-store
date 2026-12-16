@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Settings' card and Apps > Add from GitHub.
 
-Settings keeps Automatic Updates and Anonymous Usage; GitHub is each
-administrator's own (test_person). Add from GitHub: the address is checked
+Settings has what is the company's: the connection to Pantalytics, GitHub
+(its states: test_person) and the two switches. Add from GitHub: the address is checked
 here, the platform is asked with it trimmed, the store is read again, and
 a refusal says the platform's own sentence. The platform is stood in for at `platform.call`, as in
 test_pan_apps.
 """
 
-from odoo.exceptions import UserError
+import json
+
+from odoo.exceptions import RedirectWarning, UserError
 from odoo.tests import tagged
 from odoo.tools import file_open
 
@@ -22,33 +24,70 @@ REPO = "https://github.com/acme/odoo-addons"
 
 @tagged("post_install", "-at_install")
 class TestSettingsCard(PanAppsCase):
-    """Settings, Pantalytics Apps keeps the two switches. The workspace and
-    GitHub are each administrator's own: Preferences, tab Pantalytics
-    (test_person)."""
+    """Settings, Pantalytics Apps: Pantalytics and GitHub, then the switches."""
 
-    def test_the_card_has_the_switches_and_no_connection_rows(self):
+    def _settings(self):
+        return self.env["res.config.settings"].create({})
+
+    def _carry(self, workspace_name):
+        """Another app here whose signed answer names the workspace."""
+        self.env["pan.apps.entitlement"].sudo().create(
+            {
+                "code": "mail_pro",
+                "entitlement_json": json.dumps({"workspace_name": workspace_name}),
+            }
+        )
+
+    def test_the_card_has_the_connections_above_the_switches(self):
         arch = self.env["res.config.settings"].get_views([(False, "form")])["views"][
             "form"
         ]["arch"]
-        self.assertIn("o_pan_apps_auto_update", arch)
-        self.assertIn("o_pan_apps_anonymous_usage", arch)
-        for gone in ("action_pan_apps_workspace", "action_pan_apps_github"):
-            self.assertNotIn(gone, arch)
-        self.assertNotIn("Pantalytics Workspace", arch)
-        self.assertIn("action_pan_apps_preferences", arch)
-        self.assertIn(
-            "Sign in to Pantalytics and connect GitHub under Preferences, tab Pantalytics.",
-            arch,
-        )
+        places = [
+            arch.index(row)
+            for row in (
+                "o_pan_apps_connect",
+                "o_pan_apps_workspace",
+                "o_pan_apps_github",
+                "o_pan_apps_auto_update",
+                "o_pan_apps_anonymous_usage",
+            )
+        ]
+        self.assertEqual(places, sorted(places))
+        self.assertNotIn("action_pan_apps_preferences", arch)
+        self.assertNotIn("under Preferences", arch)
 
-    def test_the_line_opens_preferences_on_the_tab(self):
-        action = (
-            self.env["res.config.settings"].create({}).action_pan_apps_preferences()
-        )
-        self.assertEqual(
-            action["views"],
-            [(self.env.ref("pan_apps.view_users_form_pan_apps").id, "form")],
-        )
+    def test_not_connected_the_row_starts_the_pairing(self):
+        settings = self._settings()
+        self.assertFalse(settings.pan_apps_connected)
+        self.assertEqual(settings.pan_apps_workspace, "Not Connected")
+        self.assertEqual(settings.pan_apps_github, "Not Connected")
+        action = settings.action_pan_apps_connect()
+        self.assertEqual(action["type"], "ir.actions.act_url")
+        link = self.Link.current()
+        self.assertEqual(link.status, "pending")
+        self.assertEqual(link.person_user_id, self.env.user)
+
+    def test_waiting_the_row_collects_the_approval_or_opens_it_again(self):
+        self._settings().action_pan_apps_connect()
+        poll = platform.LINK_PREFIX + "/poll"
+        self.platform.answers[poll] = (200, {"status": "pending"})
+        action = self._settings().action_pan_apps_connect()
+        self.assertEqual(action["type"], "ir.actions.act_url")
+        self.platform.answers[poll] = (200, {"status": "linked", "key": KEY})
+        self.assertEqual(self._settings().action_pan_apps_connect()["tag"], "reload")
+        self.assertTrue(self._settings().pan_apps_connected)
+
+    def test_connected_the_row_names_the_workspace(self):
+        self._carry("Acme B.V.")
+        self.assertEqual(self._settings().pan_apps_workspace, "Not Connected")
+        self._connect()
+        self.assertEqual(self._settings().pan_apps_workspace, "Acme B.V.")
+
+    def test_a_workspace_nobody_named_is_connected(self):
+        self._connect()
+        self.assertEqual(self._settings().pan_apps_workspace, "Connected")
+        self._carry(None)
+        self.assertEqual(self._settings().pan_apps_workspace, "Connected")
 
 
 @tagged("post_install", "-at_install")
@@ -141,7 +180,10 @@ class TestRepoAdd(PanAppsCase):
         self.assertEqual(self.platform.calls, [])
 
     def test_not_connected_says_connect_first(self):
-        with self.assertRaisesRegex(UserError, "Connect this Odoo to Pantalytics"):
+        with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
+            self._wizard(REPO).action_add()
+        self._connect().status = "revoked"
+        with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
             self._wizard(REPO).action_add()
         self.assertNotIn(platform.REPO_ADD_PATH, self.platform.paths())
 

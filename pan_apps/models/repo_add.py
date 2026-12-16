@@ -5,8 +5,8 @@ The platform asks the host to add the repository's code on the branch of
 this Odoo's version; Apps then installs its modules as any other
 (`apps/pan_apps_repo.py` in odoo-mcp-pro-admin). A public repository works
 for any administrator; a private one uses the company's GitHub, connected
-once for the workspace (Preferences, tab Pantalytics), and the platform
-otherwise refuses it with `github_not_connected` and its own sentence.
+once for the workspace (Settings, Pantalytics Apps), and the platform
+otherwise refuses it with `github_not_connected`.
 
 Only where the platform lets this Odoo add a repository (`repo_add` in the
 state answer, link_github.py) does Apps show the button; Add refuses
@@ -14,7 +14,8 @@ elsewhere too, with why, for a screen that showed it from before.
 
 The address is checked here first, so a typo costs no call: it is trimmed
 and must be a page on github.com. Every refusal of the platform carries its
-own sentence, and that is what the administrator reads.
+own sentence, and that is what the administrator reads; only where to
+connect GitHub is said here, since the place is this module's.
 """
 
 from odoo import _, fields, models
@@ -26,6 +27,7 @@ GITHUB_PREFIX = "https://github.com/"
 #: The door's refusals carry no sentence of their own; the route's do.
 REPO_REFUSALS = {
     "bad_request": "Pantalytics could not read the request. Check the address and try again.",
+    "github_not_connected": "For a private repository, connect GitHub first: Settings, Pantalytics Apps.",
 }
 #: Why this Odoo may not add a repository: the state answer's `repo_add`.
 REPO_ADD_OFF = {
@@ -67,12 +69,14 @@ class PanAppsRepoAdd(models.TransientModel):
 
     def action_connect_github(self):
         """The admin panel's page where the company connects GitHub,
-        in a new tab, once the platform said where; otherwise Preferences,
-        tab Pantalytics, where an administrator signs in first."""
+        in a new tab, once the platform said where; otherwise Settings,
+        Pantalytics Apps, where this Odoo is connected first."""
         _state, url = self.env["pan.apps.link"].github_state()
         if url:
             return {"type": "ir.actions.act_url", "url": url, "target": "new"}
-        return self.env["res.users"].action_pan_apps_preferences()
+        return self.env["ir.actions.act_window"]._for_xml_id(
+            "base_setup.action_general_configuration"
+        )
 
     def _clean_url(self):
         url = (self.url or "").strip()
@@ -93,10 +97,11 @@ class PanAppsRepoAdd(models.TransientModel):
         self.ensure_one()
         url = self._clean_url()
         Link = self.env["pan.apps.link"]
+        if Link.current().status != "active" and not Link.is_copy():
+            raise Link._sign_in_first()
         link = Link._store_link()
         off = Link.repo_add_state()
-        if off not in ("on", "not_connected"):
-            # not_connected: store_call says to connect first.
+        if off != "on":
             raise UserError(_(REPO_ADD_OFF.get(off, REPO_ADD_OFF_OTHER)))
         answer = link.store_call(
             platform.REPO_ADD_PATH,

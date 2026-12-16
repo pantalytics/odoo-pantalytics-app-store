@@ -43,7 +43,7 @@ REFUSALS = {
     "closed": "Voting on this idea has closed.",
     "voted_this_week": "Your workspace already voted this week. The next vote opens on Monday.",
     "not_paying": "Only workspaces on a paid plan can propose ideas and vote. You can upgrade under Billing at Pantalytics.",
-    "no_workspace": "This Odoo is not part of a Pantalytics workspace. Sign in again under Preferences, tab Pantalytics.",
+    "no_workspace": "This Odoo is not part of a Pantalytics workspace. Connect it again in Settings, Pantalytics Apps.",
     "staging": "This database is a copy. Propose and vote from the production database.",
 }
 COPY_MESSAGE = REFUSALS["staging"]
@@ -82,7 +82,11 @@ class PanAppsIdea(models.Model):
 
     @api.model
     def _pan_link(self):
-        return self.env["ir.module.module"]._pan_link()
+        """The link, for a button a person pressed: without one, Sign In."""
+        link = self.env["ir.module.module"]._pan_connected()
+        if not link:
+            raise self.env["pan.apps.link"]._sign_in_first()
+        return link
 
     @api.model
     def _pan_call(self, path, body):
