@@ -4,9 +4,15 @@
 **Pairing.** The platform pairs a new Odoo itself when it builds it: it
 signs in as the admin and calls `accept_key`. After a restore onto another
 database (a new database uuid, so the old key answers `wrong_database`),
-Connect to Pantalytics in Settings pairs it again: the platform's
+Sign In under Preferences, tab Pantalytics pairs it again: the platform's
 approval page opens, and its button back lands on
-`/pan_apps/pantalytics/return`, which collects the key.
+`/pan_apps/pantalytics/return`, which collects the key. The answer also
+carries the approver's person key: who started the pairing
+(`person_user_id`) is signed in at once (res_users.py).
+
+**People.** Every call made for an administrator (a button, a screen)
+carries that administrator's person key in `X-Pantalytics-Person`
+(`_person_key`); a cron's call carries none (NO_PERSON).
 
 **Trust.** One heartbeat a day brings a signed entitlement. It is stored
 only when its Ed25519 signature checks out against the key this module
@@ -45,6 +51,13 @@ NOTICE_KEY = "pan_apps_notice"
 DEFAULT_BACK = "/odoo/apps"
 #: Odoo.sh's stage names for a branch that is not production.
 COPY_STAGES = ("staging", "dev")
+#: Context key of a call made for nobody (a cron): no person header.
+NO_PERSON = "pan_apps_no_person"
+#: Where to connect, for a sentence that sends someone there.
+CONNECT_FIRST = (
+    "Connect this Odoo to Pantalytics first: Sign In under Preferences, "
+    "tab Pantalytics."
+)
 
 
 def safe_back(back, fallback=DEFAULT_BACK):
@@ -103,10 +116,11 @@ REFUSALS = {
     "limited": "Too many tries for this app in the last hour. Try again later.",
     "busy": "Something is already under way for this app. Wait for it to finish.",
     "too_soon": "Too many requests at once. Try again in a few seconds.",
-    "wrong_database": "The connection to Pantalytics belongs to another database. Connect again in Settings.",
+    "wrong_database": "The connection to Pantalytics belongs to another database. Sign in again under Preferences, tab Pantalytics.",
     "store_unavailable": "The store is not available right now. Try again in a few minutes.",
-    "revoked": "Pantalytics disconnected this Odoo. Connect again in Settings.",
-    "invalid": "Pantalytics no longer recognises this Odoo. Connect again in Settings.",
+    "revoked": "Pantalytics disconnected this Odoo. Sign in again under Preferences, tab Pantalytics.",
+    "github_not_connected": "A private repository needs your company's GitHub connected. Connect GitHub under Preferences, tab Pantalytics.",
+    "invalid": "Pantalytics no longer recognises this Odoo. Sign in again under Preferences, tab Pantalytics.",
 }
 
 
@@ -135,7 +149,7 @@ class NoAnswerInTime(UserError):
 #: What Find More Apps says on an Odoo that is not connected.
 SEARCH_CONNECT = (
     "Connect this Odoo to Pantalytics first to search the store: "
-    "Settings, Pantalytics Apps."
+    "Sign In under Preferences, tab Pantalytics."
 )
 #: The panel's page of Odoo instances: install happens there for now.
 PANEL_PATH = "/admin/instances"
@@ -158,6 +172,9 @@ class PanAppsLink(models.Model):
     last_check = fields.Datetime(readonly=True, copy=False)
     last_sync = fields.Datetime(readonly=True, copy=False)
     last_error = fields.Char(readonly=True, copy=False)
+    #: Who started the pairing under way: the approval's person key is
+    #: theirs (res_users.py).
+    person_user_id = fields.Many2one("res.users", readonly=True, copy=False)
 
     @api.model
     def current(self):
@@ -218,6 +235,7 @@ class PanAppsLink(models.Model):
                 "verify_url": body.get("verify_url_complete") or body["verify_url"],
                 "device_token": body["device_token"],
                 "last_error": False,
+                "person_user_id": self.env.uid,
             }
         )
         self._remember_back()
@@ -256,12 +274,23 @@ class PanAppsLink(models.Model):
             return False
         code, body = self._call(platform.LINK_PREFIX + "/poll", {"device_token": token})
         if body.get("status") == "linked" and body.get("key"):
+            # The approver is signed in at once: before the first sync, so
+            # that sync is already theirs.
+            person = self.sudo().person_user_id or self.env.user
+            if body.get("person_key"):
+                person._pan_apps_signed_in_as(body, sync=False)
+            self.sudo().person_user_id = False
             self.accept_key(body["key"])
             return True
         if body.get("status") in ("pending", "too_soon"):
             return False
         self.sudo().write(
-            {"status": "not_connected", "device_token": False, "user_code": False}
+            {
+                "status": "not_connected",
+                "device_token": False,
+                "user_code": False,
+                "person_user_id": False,
+            }
         )
         return False
 
@@ -308,9 +337,34 @@ class PanAppsLink(models.Model):
     # ---- calls ---------------------------------------------------------
 
     @api.model
-    def _call(self, path, body, key=None, method="POST", timeout=platform.TIMEOUT):
+    def _person_key(self):
+        """The person key of the administrator this call is made for: the
+        user of the button or screen, when signed in. None for a cron's
+        call (NO_PERSON) and for anyone not signed in."""
+        if self.env.context.get(NO_PERSON):
+            return None
+        user = self.env.user
+        if not user or not user.has_group("base.group_system"):
+            return None
+        return user.sudo().pan_apps_person_key or None
+
+    @api.model
+    def _call(
+        self,
+        path,
+        body,
+        key=None,
+        method="POST",
+        timeout=platform.TIMEOUT,
+        person=None,
+    ):
+        # Only a call for a person names one: a stand-in that does not know
+        # the header is not handed it.
+        extra = {"person": person} if person else {}
         try:
-            return platform.call(path, body, key=key, method=method, timeout=timeout)
+            return platform.call(
+                path, body, key=key, method=method, timeout=timeout, **extra
+            )
         except platform.PlatformTimeout as error:
             raise NoAnswerInTime(str(error)) from error
         except platform.PlatformError as error:
@@ -325,6 +379,7 @@ class PanAppsLink(models.Model):
         quiet=(),
         timeout=platform.TIMEOUT,
         platform_message=False,
+        person=None,
     ):
         """One call of the store routes with this database's key. Returns
         the answer, or raises UserError with what the refusal means:
@@ -332,19 +387,21 @@ class PanAppsLink(models.Model):
         `platform_message`, the refusal's own `message` (a route that words
         its refusals itself), then REFUSALS. A status in `quiet` is a state
         the caller handles, not a failure: it returns None. A refusal raises
-        StoreRefused, which carries its status."""
+        StoreRefused, which carries its status.
+
+        The call names the acting administrator (`_person_key`) unless
+        `person` names a key itself, or is False for no one."""
         self.ensure_one()
         key = self.sudo().key
         if self.status != "active" or not key:
-            raise UserError(
-                _("Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps.")
-            )
+            raise UserError(_(CONNECT_FIRST))
         code, answer = self._call(
             path,
             {"db_uuid": self._db_uuid(), **body},
             key=key,
             method=method,
             timeout=timeout,
+            person=self._person_key() if person is None else person or None,
         )
         if code == 200:
             return answer
@@ -483,7 +540,7 @@ class PanAppsLink(models.Model):
 
     @api.model
     def _cron_heartbeat(self):
-        link = self.current()
+        link = self.with_context(**{NO_PERSON: True}).current()
         if link and link.sudo().key:
             link._heartbeat_guarded()
 

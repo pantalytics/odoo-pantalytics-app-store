@@ -13,9 +13,8 @@
                 <field name="github_state" invisible="1"/>
                 <field name="github_url" invisible="1"/>
                 <p class="text-muted mb-0" invisible="github_state != 'connected'">GitHub is connected, so private repositories work too.</p>
-                <p class="text-muted mb-0" invisible="github_state != 'not_connected'">A private repository needs GitHub connected first.
+                <p class="text-muted mb-0" invisible="github_state != 'not_connected'">A private repository needs your company's GitHub connected.
                     <button name="action_connect_github" type="object" class="btn btn-link p-0 align-baseline o_pan_apps_connect_github" string="Connect GitHub"/></p>
-                <p class="text-muted mb-0" invisible="github_state">A private repository needs GitHub, connected in Settings, Pantalytics Apps.</p>
                 <footer>
                     <button name="action_add" type="object" string="Add" class="btn-primary"/>
                     <button string="Discard" special="cancel" class="btn-secondary"/>

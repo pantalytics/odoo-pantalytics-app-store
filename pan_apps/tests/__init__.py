@@ -8,6 +8,7 @@ from . import (
     test_js_imports,  # noqa: F401
     test_listing,  # noqa: F401
     test_pan_apps,  # noqa: F401
+    test_person,  # noqa: F401
     test_self_install,  # noqa: F401
     test_store_robust,  # noqa: F401
     test_store_search,  # noqa: F401
