@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Preferences, tab Pantalytics (models/res_users.py): the
+         administrator's own Pantalytics Account and GitHub, as rows like
+         Settings, Pantalytics Apps (static/src/settings.scss). A row's click
+         does what its state needs. Administrators only; the person key
+         itself is never on the form. -->
+    <record id="view_users_form_simple_modif" model="ir.ui.view">
+        <field name="name">res.users.preferences.form: Pantalytics</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_form_simple_modif"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="Pantalytics" name="pan_apps" groups="base.group_system">
+                    <div class="o_pan_apps_settings">
+                        <field name="pan_apps_signed_in" invisible="1"/>
+                        <div class="list-group">
+                            <a name="action_pan_apps_sign_in" type="object" invisible="pan_apps_signed_in"
+                               class="list-group-item list-group-item-action d-flex align-items-center gap-3 o_pan_apps_row o_pan_apps_account">
+                                <div class="flex-grow-1 text-truncate">Pantalytics Account</div>
+                                <span class="text-muted text-nowrap">Not Signed In</span>
+                                <i class="oi text-muted" data-icon="chevron_right" aria-hidden="true"/>
+                            </a>
+                            <div invisible="not pan_apps_signed_in"
+                                 class="list-group-item d-flex align-items-center gap-3 o_pan_apps_row o_pan_apps_account">
+                                <div class="flex-grow-1 text-truncate">Pantalytics Account</div>
+                                <field name="pan_apps_account_status" class="text-muted text-nowrap"/>
+                                <button name="action_pan_apps_sign_out" type="object" string="Sign Out"
+                                        class="btn btn-secondary btn-sm o_pan_apps_sign_out"/>
+                            </div>
+                            <a name="action_pan_apps_github" type="object"
+                               class="list-group-item list-group-item-action d-flex align-items-center gap-3 o_pan_apps_row o_pan_apps_github">
+                                <div class="flex-grow-1 text-truncate">GitHub</div>
+                                <field name="pan_apps_github_status" class="text-muted text-nowrap"/>
+                                <i class="oi text-muted" data-icon="chevron_right" aria-hidden="true"/>
+                            </a>
+                        </div>
+                        <div class="small text-muted mt-2">
+                            Your own Pantalytics Account installs apps and adds repositories in your name. Your GitHub lets you add private repositories.
+                        </div>
+                    </div>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- The same Preferences, opened on the tab Pantalytics: "Connect GitHub"
+         in Add an Unlisted App, "Sign In" in Find More Apps. -->
+    <record id="view_users_form_pan_apps" model="ir.ui.view">
+        <field name="name">res.users.preferences.form: on the tab Pantalytics</field>
+        <field name="model">res.users</field>
+        <field name="mode">primary</field>
+        <field name="priority">99</field>
+        <field name="inherit_id" ref="base.view_users_form_simple_modif"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='pan_apps']" position="attributes">
+                <attribute name="autofocus">autofocus</attribute>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -22,7 +22,7 @@
                 </p>
                 <div t-if="this.state.message" class="alert alert-warning o_pan_store_message" role="alert">
                     <t t-out="this.state.message"/>
-                    <button t-if="this.state.connect" type="button" class="btn btn-link p-0 ms-2 align-baseline" t-on-click="this.openSettings">Open Settings</button>
+                    <button t-if="this.state.connect" type="button" class="btn btn-link p-0 ms-2 align-baseline" t-on-click="this.openPreferences">Sign In</button>
                     <button t-else="" type="button" class="btn btn-link p-0 ms-2 align-baseline o_pan_store_retry" t-on-click="() => this.search()">Try again</button>
                 </div>
                 <p t-elif="this.state.searched and !this.state.loading and !this.state.results.length" class="text-muted o_pan_store_empty">
