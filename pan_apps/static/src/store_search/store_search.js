@@ -12,6 +12,7 @@ import {
     useRef,
     useState,
 } from "@odoo/owl";
+import { QUERY_KEY } from "@pan_apps/apps_kanban/installing_poll";
 import { browser } from "@web/core/browser/browser";
 import { Dialog } from "@web/core/dialog/dialog";
 import { _t } from "@web/core/l10n/translation";
@@ -212,14 +213,21 @@ export class StoreSearch extends Component {
         this.orm = useService("orm");
         this.action = useService("action");
         this.notification = useService("notification");
+        // What Apps was searched for, or what was typed here before Connect
+        // left for the approval page: read once.
+        const carried = browser.sessionStorage.getItem(QUERY_KEY) || "";
+        browser.sessionStorage.removeItem(QUERY_KEY);
         this.state = useState({
-            query: "",
+            query: carried,
             results: [],
             message: "",
             connect: false,
             final: false,
             loading: false,
             searched: false,
+            // The words of the search that answered: "no match" only
+            // means something once something was typed.
+            searchedFor: "",
             panelUrl: "",
             canInstall: false,
             // module: "planning" | "installing" | "waiting"
@@ -304,9 +312,10 @@ export class StoreSearch extends Component {
             final: false,
             announce: _t("Searching"),
         });
+        const query = this.state.query;
         let answer;
         try {
-            answer = await this.orm.call("pan.apps.link", "search_store", [this.state.query]);
+            answer = await this.orm.call("pan.apps.link", "search_store", [query]);
         } catch (error) {
             answer = { results: [], message: errorText(error) };
         }
@@ -324,6 +333,7 @@ export class StoreSearch extends Component {
             canInstall: answer.message ? this.state.canInstall : Boolean(answer.can_install),
             loading: false,
             searched: true,
+            searchedFor: query.trim(),
             announce:
                 answer.message ||
                 (results.length === 1
@@ -537,6 +547,8 @@ export class StoreSearch extends Component {
     // Not connected: the approval page at once, as Activate on a paid app
     // does, and back on this screen afterwards (link.py, `pan_apps_back`).
     async connect() {
+        // Back from the approval page, the search is where it was.
+        browser.sessionStorage.setItem(QUERY_KEY, this.state.query);
         const action = await this.orm.call("pan.apps.link", "action_sign_in", [], {
             context: { pan_apps_back: STORE_SEARCH_PATH },
         });

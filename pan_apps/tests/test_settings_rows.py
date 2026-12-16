@@ -41,7 +41,8 @@ class TestSettingsRows(PanAppsCase):
         self.assertEqual(action["type"], "ir.actions.act_url")
 
     def test_github_is_not_offered_where_the_platform_adds_no_repository(self):
-        self.assertTrue(self._settings().pan_apps_github_shown)  # connects first
+        # Not connected: no GitHub row, the Pantalytics row is the one step.
+        self.assertFalse(self._settings().pan_apps_github_shown)
         self._connect()
         self.assertTrue(self._settings().pan_apps_github_shown)
         self.platform.answers[platform.STATE_PATH] = (409, {"status": "not_hosted"})

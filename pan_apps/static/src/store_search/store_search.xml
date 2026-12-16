@@ -17,15 +17,14 @@
                     <span t-if="state.loading" class="input-group-text"><i class="fa fa-circle-o-notch fa-spin" aria-hidden="true"/></span>
                 </div>
                 <p t-if="showPanelHint" class="text-muted small mb-3 o_pan_store_panel_hint">
-                    <a t-if="state.panelUrl" t-att-href="state.panelUrl" target="_blank" rel="noopener noreferrer">Install from the Pantalytics panel.</a>
-                    <t t-else="">Install from the Pantalytics panel.</t>
+                    To install, open this Odoo in your <a t-if="state.panelUrl" t-att-href="state.panelUrl" target="_blank" rel="noopener noreferrer">Pantalytics account</a><t t-else="">Pantalytics account</t>.
                 </p>
                 <div t-if="state.message" class="alert alert-warning o_pan_store_message" role="alert">
                     <t t-esc="state.message"/>
                     <button t-if="state.connect" type="button" class="btn btn-link p-0 ms-2 align-baseline" t-on-click="connect">Connect</button>
                     <button t-elif="!state.final" type="button" class="btn btn-link p-0 ms-2 align-baseline o_pan_store_retry" t-on-click="() => this.search()">Try again</button>
                 </div>
-                <p t-elif="state.searched and !state.loading and !state.results.length" class="text-muted o_pan_store_empty">
+                <p t-elif="state.searched and state.searchedFor and !state.loading and !state.results.length" class="text-muted o_pan_store_empty">
                     No apps match your search.
                 </p>
                 <div class="list-group" t-att-aria-busy="state.loading ? 'true' : 'false'">

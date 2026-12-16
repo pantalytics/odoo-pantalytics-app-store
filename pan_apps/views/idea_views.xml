@@ -24,6 +24,34 @@
         </field>
     </record>
 
+    <!-- A phone shows cards (the action's mobile view): the title gets the
+         width, with its state and votes under it. -->
+    <record id="pan_apps_idea_view_kanban" model="ir.ui.view">
+        <field name="name">pan.apps.idea.kanban</field>
+        <field name="model">pan.apps.idea</field>
+        <field name="arch" type="xml">
+            <kanban create="0" edit="0" delete="0" class="o_pan_apps_idea_kanban">
+                <header>
+                    <button name="action_propose" type="object" string="Propose" class="btn-primary" display="always"/>
+                    <button name="action_refresh" type="object" string="Refresh" display="always"/>
+                </header>
+                <templates>
+                    <t t-name="card">
+                        <field name="title" class="fw-bold"/>
+                        <div class="d-flex align-items-center gap-2 mt-1">
+                            <field name="state" widget="badge"
+                                   decoration-info="state in ('proposed', 'voting')"
+                                   decoration-warning="state in ('planned', 'building', 'testing')"
+                                   decoration-success="state == 'live'"
+                                   decoration-muted="state == 'declined'"/>
+                            <span class="ms-auto text-muted"><i class="fa fa-thumbs-o-up me-1" role="img" aria-label="Votes" title="Votes"/><field name="votes"/></span>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
     <record id="pan_apps_idea_view_form" model="ir.ui.view">
         <field name="name">pan.apps.idea.form</field>
         <field name="model">pan.apps.idea</field>
@@ -85,7 +113,7 @@
     <record id="action_pan_apps_idea" model="ir.actions.act_window">
         <field name="name">Ideas</field>
         <field name="res_model">pan.apps.idea</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">list,kanban,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No ideas yet</p>
             <p>Propose a feature for the apps every Pantalytics workspace shares. Each month the three ideas with the most votes are built.</p>
