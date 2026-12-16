@@ -22,7 +22,7 @@ docker run --rm --network "$net" -v "$here:/mnt/extra-addons:ro" \
   -e HOST="$net-db" -e USER=odoo -e PASSWORD=odoo "$odoo_image" \
   odoo -d ci \
   --addons-path=/usr/lib/python3/dist-packages/odoo/addons,/mnt/extra-addons \
-  -i pan_apps --test-enable --test-tags=pan_apps --stop-after-init --log-level=test 2>&1 | tee "$log"
+  -i pan_apps,hr --test-enable --test-tags=pan_apps --stop-after-init --log-level=test 2>&1 | tee "$log"
 
 summary="$(grep -E "[0-9]+ failed, [0-9]+ error\(s\) of [0-9]+ tests" "$log" | tail -1 || true)"
 echo "summary: ${summary:-none}"
