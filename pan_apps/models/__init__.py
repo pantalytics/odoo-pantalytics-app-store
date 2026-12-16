@@ -10,6 +10,7 @@ from . import (
     link,  # noqa: F401
     link_carried,  # noqa: F401
     link_github,  # noqa: F401
+    link_sign_in,  # noqa: F401
     link_store,  # noqa: F401
     repo_add,  # noqa: F401
     res_config_settings,  # noqa: F401

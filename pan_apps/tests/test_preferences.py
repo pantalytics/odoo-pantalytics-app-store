@@ -9,7 +9,7 @@ from lxml import etree
 
 from odoo.tests import TransactionCase, new_test_user, tagged
 
-TAB = {"pan_apps_signed_in", "pan_apps_account_status", "pan_apps_github_status"}
+TAB = {"pan_apps_signed_in", "pan_apps_account_status"}
 
 
 @tagged("post_install", "-at_install")

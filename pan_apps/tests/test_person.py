@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Preferences, tab Pantalytics: each administrator's own Pantalytics
-Account, and the workspace's GitHub (one for everyone).
+Account; and the workspace's GitHub (one for everyone), in Settings.
 
 Sign In pairs an Odoo that is not paired yet (the approver is signed in by
 the pairing's answer) or adds the person on a paired one (`person/start`,
@@ -182,7 +182,7 @@ class TestSignIn(PersonCase):
         )
         self.assertEqual(self.platform.person_of(platform.STATE_PATH), PERSON)
         self.assertEqual(self._as(self.ann).pan_apps_account_status, "Ann")
-        self.assertEqual(self._as(self.ann).pan_apps_github_status, "Connected")
+        self.assertEqual(self.Link.github_status(), "Connected")
         self.assertFalse(self.bob.sudo().pan_apps_person_key)
 
     def test_an_expired_sign_in_ends(self):
@@ -209,7 +209,6 @@ class TestSignIn(PersonCase):
         ann = self._as(self.ann)
         self.assertFalse(ann.pan_apps_signed_in)
         self.assertEqual(ann.pan_apps_account_status, "Not Signed In")
-        self.assertEqual(ann.pan_apps_github_status, "Not Connected")
 
 
 @tagged("post_install", "-at_install")
@@ -345,7 +344,7 @@ class TestTheKeyStaysWithAdministrators(PersonCase):
         self.assertNotIn("pan_apps_person_key", ann_fields)
         self.assertNotIn("pan_apps_person_token", ann_fields)
 
-    def test_the_tab_has_the_two_rows(self):
+    def test_the_tab_has_the_account_and_nothing_of_the_company(self):
         arch = (
             self.env["res.users"]
             .with_user(self.ann)
@@ -359,9 +358,10 @@ class TestTheKeyStaysWithAdministrators(PersonCase):
             "Not Signed In",
             "action_pan_apps_sign_in",
             "action_pan_apps_sign_out",
-            "action_pan_apps_github",
         ):
             self.assertIn(part, arch)
+        for gone in ("GitHub", "action_pan_apps_github", "pan_apps_github_status"):
+            self.assertNotIn(gone, arch)
 
     def test_preferences_open_on_the_tab(self):
         action = self.env["res.users"].with_user(self.ann).action_pan_apps_preferences()
@@ -386,6 +386,9 @@ class TestGithubRow(PersonCase):
     """GitHub is the workspace's: one connection, the company's, whoever
     asks and whether or not they signed in."""
 
+    def _settings(self, user):
+        return self.env["res.config.settings"].with_user(user).create({})
+
     def test_the_workspace_github_is_everyones(self):
         self._state(
             github="connected", github_accounts=["acme", "acme-labs"], github_url=PAGE
@@ -394,39 +397,39 @@ class TestGithubRow(PersonCase):
         self._sign_in(self.ann)
         for user in (self.ann, self.bob):
             self.assertEqual(
-                self._as(user).pan_apps_github_status, "Connected · acme, acme-labs"
+                self._settings(user).pan_apps_github, "Connected · acme, acme-labs"
             )
         self.assertEqual(self.Link.github_accounts(), ["acme", "acme-labs"])
 
     def test_not_connected_shows_so(self):
         self._state(github="not_connected", github_accounts=[], github_url=PAGE)
         self._connect()
-        self.assertEqual(self._as(self.bob).pan_apps_github_status, "Not Connected")
+        self.assertEqual(self._settings(self.bob).pan_apps_github, "Not Connected")
         self.assertEqual(self.Link.github_state(), ("not_connected", PAGE))
 
     def test_connected_without_accounts_says_connected(self):
         self._state(github="connected", github_url=PAGE)
         self._connect()
-        self.assertEqual(self._as(self.bob).pan_apps_github_status, "Connected")
+        self.assertEqual(self._settings(self.bob).pan_apps_github, "Connected")
 
     def test_the_row_opens_the_platforms_page(self):
         self._state(github="not_connected", github_url=PAGE)
         self._connect()
-        action = self._as(self.bob).action_pan_apps_github()
+        action = self._settings(self.bob).action_pan_apps_github()
         self.assertEqual(
             (action["type"], action["url"], action["target"]),
             ("ir.actions.act_url", PAGE, "new"),
         )
 
-    def test_not_paired_the_row_signs_in(self):
-        action = self._as(self.ann).action_pan_apps_github()
+    def test_not_paired_the_row_connects_first(self):
+        action = self._settings(self.ann).action_pan_apps_github()
         self.assertEqual(action["type"], "ir.actions.act_url")
         self.assertEqual(self.Link.current().status, "pending")
 
     def test_a_page_not_known_yet_is_asked_for(self):
         self._connect()
         self._state(github="not_connected", github_url=PAGE)
-        action = self._as(self.ann).action_pan_apps_github()
+        action = self._settings(self.ann).action_pan_apps_github()
         self.assertEqual(action["url"], PAGE)
 
     def test_odd_answers_are_no_github(self):
@@ -439,7 +442,7 @@ class TestGithubRow(PersonCase):
         self.assertEqual(self.Link.github_state(), ("connected", False))
         self.assertEqual(self.Link.github_accounts(), ["acme"])
         with self.assertRaises(UserError):
-            self._as(self.ann).action_pan_apps_github()
+            self._settings(self.ann).action_pan_apps_github()
         self._state(github="maybe", github_url=PAGE)
         self.Module._pan_sync()
         self.assertEqual(self.Link.github_state(), ("not_connected", False))
@@ -475,21 +478,18 @@ class TestRepoAddGithub(PersonCase):
         self.Module._pan_sync()
         self.assertEqual(self._wizard(self.ann).github_state, "not_connected")
 
-    def test_without_a_page_connect_github_opens_preferences(self):
+    def test_without_a_page_connect_github_opens_settings(self):
         self._connect()
         action = self._wizard(self.bob).action_connect_github()
-        self.assertEqual(
-            (action["res_model"], action["res_id"]), ("res.users", self.bob.id)
-        )
-        self.assertEqual(
-            action["views"],
-            [(self.env.ref("pan_apps.view_users_form_pan_apps").id, "form")],
-        )
+        self.assertEqual(action["res_model"], "res.config.settings")
+        self.assertIn("general_settings", action["context"])
 
     def test_connect_github_works_before_an_address_is_typed(self):
         self._connect()
         wizard = self.env["pan.apps.repo.add"].with_user(self.bob).create({})
-        self.assertEqual(wizard.action_connect_github()["res_model"], "res.users")
+        self.assertEqual(
+            wizard.action_connect_github()["res_model"], "res.config.settings"
+        )
         with self.assertRaises(UserError):
             wizard.action_add()
 
@@ -508,13 +508,20 @@ class TestRepoAddGithub(PersonCase):
         ]["arch"]
         self.assertIn("For a private repository, connect GitHub first.", arch)
 
-    def test_github_not_connected_says_the_platforms_sentence(self):
+    def test_github_not_connected_says_where_it_is_now(self):
+        """The platform's own sentence may still name Preferences."""
         self._connect()
-        said = "This repository is private. Connect GitHub in Odoo: Preferences, tab Pantalytics."
         self.platform.answers[platform.REPO_ADD_PATH] = (
             403,
-            {"ok": False, "status": "github_not_connected", "message": said},
+            {
+                "ok": False,
+                "status": "github_not_connected",
+                "message": "Connect GitHub in Odoo: Preferences, tab Pantalytics.",
+            },
         )
         with self.assertRaises(UserError) as caught:
             self._wizard(self.ann).action_add()
-        self.assertEqual(str(caught.exception.args[0]), said)
+        self.assertEqual(
+            str(caught.exception.args[0]),
+            "For a private repository, connect GitHub first: Settings, Pantalytics Apps.",
+        )

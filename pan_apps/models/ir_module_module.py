@@ -42,6 +42,7 @@ from odoo.modules.module import Manifest
 from . import platform
 from .ir_module_module_self import CONNECT_MESSAGE
 from .link import NO_PERSON, REFUSALS, remember_notice
+from .link_sign_in import INSTALL_AFTER_CONNECT_PARAM
 
 _logger = logging.getLogger(__name__)
 
@@ -53,10 +54,8 @@ STORE_STATES = [
     ("broken", "Files missing"),
 ]
 RESYNC_AFTER = timedelta(hours=1)
-# When the public catalog was last read, and the app Install asked for
-# before the Odoo was connected.
+# When the public catalog was last read.
 CATALOG_READ_PARAM = "pan_apps.catalog_read"
-INSTALL_AFTER_CONNECT_PARAM = "pan_apps.install_after_connect"
 COPY_MESSAGE = "This database is a copy. Install apps on the production database."
 
 
@@ -393,7 +392,8 @@ class IrModuleModule(models.Model):
         self._pan_refuse_on_copy()
         path = self._pan_path()
         if path == "blocked":
-            raise UserError(_(CONNECT_MESSAGE))
+            self.ensure_one()
+            raise self.env["pan.apps.link"]._sign_in_first(self.pan_store_key)
         if path == "self":
             self.ensure_one()
             self._pan_refuse_here()
@@ -491,8 +491,8 @@ class IrModuleModule(models.Model):
         that installs our apps itself, the cron does it (`_pan_self_update`)."""
         self._pan_refuse_on_copy()
         path = self._pan_path()
-        if path == "blocked":
-            raise UserError(_(CONNECT_MESSAGE))
+        if path == "blocked" or (path == "hosted" and not self._pan_connected()):
+            raise self.env["pan.apps.link"]._sign_in_first()
         ours = self.filtered("pan_store_key")
         if path == "self":
             for module in ours:

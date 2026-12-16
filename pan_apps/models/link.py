@@ -4,7 +4,8 @@
 **Pairing.** The platform pairs a new Odoo itself when it builds it: it
 signs in as the admin and calls `accept_key`. After a restore onto another
 database (a new database uuid, so the old key answers `wrong_database`),
-Sign In under Preferences, tab Pantalytics pairs it again: the platform's
+the Pantalytics row in Settings, Pantalytics Apps (or Sign In under
+Preferences, tab Pantalytics) pairs it again: the platform's
 approval page opens, and its button back lands on
 `/pan_apps/pantalytics/return`, which collects the key. The answer also
 carries the approver's person key: who started the pairing
@@ -54,10 +55,7 @@ COPY_STAGES = ("staging", "dev")
 #: Context key of a call made for nobody (a cron): no person header.
 NO_PERSON = "pan_apps_no_person"
 #: Where to connect, for a sentence that sends someone there.
-CONNECT_FIRST = (
-    "Connect this Odoo to Pantalytics first: Sign In under Preferences, "
-    "tab Pantalytics."
-)
+CONNECT_FIRST = "Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps."
 
 
 def safe_back(back, fallback=DEFAULT_BACK):
@@ -116,11 +114,11 @@ REFUSALS = {
     "limited": "Too many tries for this app in the last hour. Try again later.",
     "busy": "Something is already under way for this app. Wait for it to finish.",
     "too_soon": "Too many requests at once. Try again in a few seconds.",
-    "wrong_database": "The connection to Pantalytics belongs to another database. Sign in again under Preferences, tab Pantalytics.",
+    "wrong_database": "The connection to Pantalytics belongs to another database. Connect it again in Settings, Pantalytics Apps.",
     "store_unavailable": "The store is not available right now. Try again in a few minutes.",
-    "revoked": "Pantalytics disconnected this Odoo. Sign in again under Preferences, tab Pantalytics.",
+    "revoked": "Pantalytics disconnected this Odoo. Connect it again in Settings, Pantalytics Apps.",
     "github_not_connected": "For a private repository, connect GitHub first.",
-    "invalid": "Pantalytics no longer recognises this Odoo. Sign in again under Preferences, tab Pantalytics.",
+    "invalid": "Pantalytics no longer recognises this Odoo. Connect it again in Settings, Pantalytics Apps.",
 }
 
 
