@@ -8,7 +8,7 @@ The platform is stood in for at `platform.call`, as in test_pan_apps.
 
 from unittest.mock import patch
 
-from odoo.exceptions import UserError
+from odoo.exceptions import RedirectWarning, UserError
 from odoo.tests import TransactionCase, tagged
 
 from ..models import platform
@@ -116,7 +116,7 @@ class TestIdeas(TransactionCase):
 
     def test_not_connected_asks_to_connect(self):
         self.env["pan.apps.link"].current().action_disconnect()
-        with self.assertRaisesRegex(UserError, "Connect this Odoo"):
+        with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
             self.Idea.action_open()
 
     def test_the_menu_is_for_administrators(self):

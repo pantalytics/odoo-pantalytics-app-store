@@ -49,7 +49,7 @@ docker volume rm "$volume" >/dev/null 2>&1 || true
 docker network rm "$net" >/dev/null 2>&1 || true
 
 head_of() { git ls-remote "$1" "refs/heads/$series" | cut -f1; }
-free_repo=https://github.com/pantalytics/odoo-style-pro
+free_repo=https://github.com/pantalytics/odoo-open-style
 free_app="style_pro,pan_style_pro,Open Style,$free_repo"
 free_sha="$(head_of "$free_repo")"
 mail_sha="${E2E_MAIL_SHA:-$(head_of https://github.com/pantalytics/pan_mail_pro)}"

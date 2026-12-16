@@ -63,7 +63,7 @@ pass() { results+=("pass  $1"); echo "pass: $1"; }
 # The free app: Open Style where it has a branch for this series, else MCP
 # Pro Governance (free too, on every series we support).
 head_of() { git ls-remote "$1" "refs/heads/$series" | cut -f1; }
-free_repo=https://github.com/pantalytics/odoo-style-pro
+free_repo=https://github.com/pantalytics/odoo-open-style
 free_app="style_pro,pan_style_pro,Open Style,$free_repo"
 free_new="$(head_of "$free_repo")"
 if [[ -z "$free_new" ]]; then

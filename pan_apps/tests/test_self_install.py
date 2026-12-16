@@ -24,7 +24,7 @@ from unittest.mock import patch
 import psycopg2
 
 import odoo
-from odoo.exceptions import UserError
+from odoo.exceptions import RedirectWarning, UserError
 from odoo.modules.module import _get_manifest_cached, get_manifest, get_module_path
 from odoo.tests import tagged
 
@@ -797,7 +797,7 @@ class TestSelfInstall(PanAppsCase):
         self.platform.hosted = False
         link = self._connect()
         link.status = "invalid"
-        with self.assertRaisesRegex(UserError, "Connect this Odoo"):
+        with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
             record.button_immediate_install()
         self.Module._cron_sync()
         self.assertEqual(self.github.urls, [])

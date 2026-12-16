@@ -10,6 +10,7 @@
         > .o_field_widget {
             width: auto;
             flex: 0 0 auto;
+            margin-bottom: 0;  // Odoo's own would lift it off the row's middle
         }
     }
 }
