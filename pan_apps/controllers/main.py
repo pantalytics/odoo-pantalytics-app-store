@@ -1,12 +1,18 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Where the platform's approval page sends the browser back to: collect the
-key the person just approved, then land where Connect was pressed (the
-session's `CONNECT_BACK_KEY`, popped once), or Apps."""
+"""Where the platform's approval pages send the browser back to.
+
+- `/pan_apps/pantalytics/return`, after a pairing: collect the key the
+  person just approved, then land where Connect was pressed (the session's
+  `CONNECT_BACK_KEY`, popped once), or Apps.
+- `/pan_apps/pantalytics/person/return`, after a sign-in on a paired Odoo:
+  collect that administrator's person key (res_users.py), then land where
+  Sign In was pressed."""
 
 from odoo import http
 from odoo.http import request
 
 from ..models.link import CONNECT_BACK_KEY, safe_back
+from ..models.res_users import person_back
 
 
 class PanAppsReturn(http.Controller):
@@ -18,3 +24,10 @@ class PanAppsReturn(http.Controller):
                 link.with_user(request.env.user).action_check_approval()
         back = request.session.pop(CONNECT_BACK_KEY, None)
         return request.redirect(safe_back(back))
+
+    @http.route("/pan_apps/pantalytics/person/return", type="http", auth="user")
+    def pantalytics_person_return(self, **_kwargs):
+        user = request.env.user
+        if user.has_group("base.group_system"):
+            user._pan_apps_person_poll()
+        return request.redirect(person_back())

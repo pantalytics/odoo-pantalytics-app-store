@@ -43,7 +43,7 @@ REFUSALS = {
     "closed": "Voting on this idea has closed.",
     "voted_this_week": "Your workspace already voted this week. The next vote opens on Monday.",
     "not_paying": "Only workspaces on a paid plan can propose ideas and vote. You can upgrade under Billing at Pantalytics.",
-    "no_workspace": "This Odoo is not part of a Pantalytics workspace. Connect it again in Settings.",
+    "no_workspace": "This Odoo is not part of a Pantalytics workspace. Sign in again under Preferences, tab Pantalytics.",
     "staging": "This database is a copy. Propose and vote from the production database.",
 }
 COPY_MESSAGE = REFUSALS["staging"]
