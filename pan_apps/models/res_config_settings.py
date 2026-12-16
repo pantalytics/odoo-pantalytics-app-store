@@ -22,6 +22,7 @@ Pantalytics Account is under Preferences, tab Pantalytics (res_users.py).
 from odoo import _, api, fields, models
 
 from . import platform
+from .link import remember_notice
 
 PARAM = "pan_apps.auto_update"
 USAGE_PARAM = "pan_apps.anonymous_usage"
@@ -95,24 +96,13 @@ class ResConfigSettings(models.TransientModel):
 
     def action_pan_apps_disconnect(self):
         """The Pantalytics row, connected: after the confirmation. When
-        Pantalytics could not be told, the one sentence why, then the
-        reload."""
+        Pantalytics could not be told, the one sentence why, on the screen
+        the reload brings (a notification before a full reload is lost)."""
         link = self.env["pan.apps.link"].current()
         link.action_disconnect()
-        reload = {"type": "ir.actions.client", "tag": "reload"}
-        if not link.last_error:
-            return reload
-        return {
-            "type": "ir.actions.client",
-            "tag": "display_notification",
-            "params": {
-                "title": _("Disconnected"),
-                "message": link.last_error,
-                "type": "warning",
-                "sticky": False,
-                "next": reload,
-            },
-        }
+        if link.last_error:
+            remember_notice(_("Disconnected"), link.last_error, "warning")
+        return {"type": "ir.actions.client", "tag": "reload"}
 
     def action_pan_apps_github(self):
         """The GitHub row."""

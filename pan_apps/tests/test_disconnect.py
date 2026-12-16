@@ -2,9 +2,13 @@
 """Disconnect ends the pairing at Pantalytics too, and the Pantalytics row
 names the workspace from pan_apps' own signed answer."""
 
+from types import SimpleNamespace
+from unittest.mock import patch
+
 from odoo.tests import tagged
 from odoo.tools import file_open
 
+from ..models import link as link_module
 from ..models import platform
 from ..models.link import NOT_ENDED
 from .test_pan_apps import KEY, PanAppsCase
@@ -37,23 +41,30 @@ class TestDisconnect(PanAppsCase):
         self.assertFalse(link.last_error)
 
     def test_pantalytics_not_reached_still_disconnects_and_says_so(self):
-        for answer in (
-            platform.PlatformTimeout(platform.NO_ANSWER),
-            platform.PlatformError(platform.NO_ANSWER),
-            (502, {}),
-            (429, {"status": "too_soon"}),
-        ):
-            with self.subTest(answer=answer):
-                self._connect()
-                self.platform.answers[END] = answer
-                action = self._disconnect()
-                link = self.Link.current()
-                self.assertEqual(link.status, "not_connected")
-                self.assertFalse(link.sudo().key)
-                self.assertEqual(action["tag"], "display_notification")
-                self.assertEqual(action["params"]["message"], NOT_ENDED)
-                self.assertEqual(action["params"]["next"]["tag"], "reload")
-                self.assertNotIn("—", NOT_ENDED)
+        session = {}
+        fake = SimpleNamespace(session=session)
+        with patch.object(link_module, "request", fake):
+            for answer in (
+                platform.PlatformTimeout(platform.NO_ANSWER),
+                platform.PlatformError(platform.NO_ANSWER),
+                (502, {}),
+                (429, {"status": "too_soon"}),
+            ):
+                with self.subTest(answer=answer):
+                    session.clear()
+                    self._connect()
+                    self.platform.answers[END] = answer
+                    action = self._disconnect()
+                    link = self.Link.current()
+                    self.assertEqual(link.status, "not_connected")
+                    self.assertFalse(link.sudo().key)
+                    # Said on the screen the reload brings: a notification
+                    # shown before a full reload is gone with it.
+                    self.assertEqual(action["tag"], "reload")
+                    notice = session[link_module.NOTICE_KEY]
+                    self.assertEqual(notice["message"], NOT_ENDED)
+                    self.assertEqual(notice["type"], "warning")
+                    self.assertNotIn("\u2014", NOT_ENDED)
 
     def test_a_key_already_dead_there_says_nothing_more(self):
         for answer in (
