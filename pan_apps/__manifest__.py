@@ -1,7 +1,7 @@
 {
     "name": "Pantalytics Apps",
     "summary": "Install and update Pantalytics apps from Odoo's own Apps, and propose and vote on ideas for them",
-    "version": "20.0.1.14.0",
+    "version": "20.0.1.14.1",
     "category": "Hidden",
     "author": "Pantalytics",
     "website": "https://pantalytics.com",
