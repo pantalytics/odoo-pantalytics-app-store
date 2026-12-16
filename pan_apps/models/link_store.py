@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Install from Apps > Find more apps, on an Odoo Pantalytics hosts.
+"""Install from Apps > Find More Apps, on an Odoo Pantalytics hosts.
 
 **The plan.** Before anything is installed the screen shows what it takes:
 the repositories the host adds, the modules Odoo installs, and what stands
@@ -37,7 +37,7 @@ MODULE_NAME = re.compile(r"^[a-z0-9_]{1,64}$", re.IGNORECASE)
 #: At most this many entries of one list of the plan reach the screen.
 MAX_ITEMS = 200
 
-#: The store's refusals, as Find more apps says them. The rest is REFUSALS.
+#: The store's refusals, as Find More Apps says them. The rest is REFUSALS.
 STORE_REFUSALS = {
     "store_gone": "This app is no longer in the store. Search again.",
     "store_confirm": "This app is unreviewed. Tick the box to confirm, then press Install.",
@@ -262,7 +262,7 @@ class PanAppsLinkStore(models.Model):
     @api.model
     def _store_install_here(self, module):
         """The code is on the addons path already: Odoo's own Install, as
-        the administrator who pressed it, then back to Find more apps.
+        the administrator who pressed it, then back to Find More Apps.
         Update Apps List only when Odoo does not know the module yet, or
         knew it before its code arrived."""
         Module = self.env["ir.module.module"]

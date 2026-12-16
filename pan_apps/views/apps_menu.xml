@@ -6,11 +6,11 @@
          happen in one place. Developer mode shows Odoo's full list. -->
     <record id="base.open_module_tree" model="ir.actions.act_window">
         <field name="context">{'search_default_app': 1, 'pan_apps_store': 1}</field>
-        <!-- A search that finds nothing here points to Find more apps:
+        <!-- A search that finds nothing here points to Find More Apps:
              Apps lists only what this Odoo already has. -->
         <field name="help" type="html">
             <p class="o_view_nocontent_empty_folder">No app here matches your search.</p>
-            <p><a href="/odoo/action-pan_apps.action_pan_apps_store_search" class="btn btn-primary o_pan_apps_find_more">Find more apps</a></p>
+            <p><a href="/odoo/action-pan_apps.action_pan_apps_store_search" class="btn btn-primary o_pan_apps_find_more">Find More Apps</a></p>
             <p>Search Pantalytics apps, the apps we reviewed and your own repositories.</p>
         </field>
     </record>
@@ -29,13 +29,13 @@
         <field name="group_ids" eval="[Command.link(ref('base.group_no_one'))]"/>
     </record>
 
-    <!-- Apps > Find more apps: search the open store, any module from any
+    <!-- Apps > Find More Apps: search the open store, any module from any
          source, for this Odoo's version (static/src/store_search). -->
     <record id="action_pan_apps_store_search" model="ir.actions.client">
-        <field name="name">Find more apps</field>
+        <field name="name">Find More Apps</field>
         <field name="tag">pan_apps.store_search</field>
         <field name="path">find-apps</field>
     </record>
-    <menuitem id="menu_pan_apps_store_search" name="Find more apps" parent="base.menu_apps"
+    <menuitem id="menu_pan_apps_store_search" name="Find More Apps" parent="base.menu_apps"
               action="action_pan_apps_store_search" sequence="6" groups="base.group_system"/>
 </odoo>
