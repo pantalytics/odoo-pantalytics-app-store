@@ -126,6 +126,14 @@ REFUSALS = {
 }
 
 
+#: The pairing poll's answers after which there is nothing left to collect.
+#: Any other answer, or none, keeps the pairing under way.
+FINAL_POLL = ("expired", "unknown", "collected", "bad_request")
+#: The store's refusals that mean this Odoo's key no longer works.
+DEAD = ("revoked", "invalid", "wrong_database")
+#: A 200 without what the route must carry: a web page at the platform's
+#: address, a proxy that mangled the body.
+UNREADABLE = "Pantalytics sent an answer this Odoo cannot read. Try again in a minute."
 #: Any answer this module has no sentence for: the code goes to the log,
 #: never to the screen.
 NOT_NOW = "Pantalytics could not do this right now. Try again in a few minutes."
@@ -251,6 +259,10 @@ class PanAppsLink(models.Model):
         one page to approve."""
         self._check_admin()
         link = self.current() or self.sudo().create({})
+        if link.is_connected():
+            # A tab opened before connecting: starting a pairing now would
+            # disconnect an Odoo whose key works.
+            return {"type": "ir.actions.client", "tag": "reload"}
         if link._pairing_open():
             self._remember_back()
             return {
@@ -347,8 +359,18 @@ class PanAppsLink(models.Model):
             self.sudo().person_user_id = False
             self.accept_key(body["key"])
             return True
-        if body.get("status") in ("pending", "too_soon"):
+        status = body.get("status")
+        if status not in FINAL_POLL:
+            # Still waiting, or an answer this Odoo cannot read (a gateway
+            # page while Pantalytics deploys): the approval may still be
+            # there to collect, so the pairing stays.
             return False
+        if status == "collected":
+            remember_notice(
+                _("Not connected"),
+                _("The approval did not reach this Odoo. Connect again."),
+                "warning",
+            )
         self.sudo().write(
             {
                 "status": "not_connected",
@@ -377,6 +399,11 @@ class PanAppsLink(models.Model):
                 "device_token": False,
                 "pairing_expires": False,
                 "valid_until": False,
+                # The new key is this database's: what was signed for the
+                # one before (a restore) must not keep it disconnected
+                # until the next heartbeat.
+                "entitlement_json": False,
+                "staging": False,
                 "last_error": False,
             }
         )
@@ -472,12 +499,12 @@ class PanAppsLink(models.Model):
         )
         if code == 200:
             return answer
-        status = answer.get("status") or ""
-        if code == 401:
-            status = "invalid"
+        # The answer's own word first: a 401 for one person's sign-in
+        # (`unknown`) says nothing about this Odoo's key.
+        status = answer.get("status") or ("invalid" if code == 401 else "")
         if status in quiet:
             return None
-        if status in ("revoked", "invalid", "wrong_database"):
+        if status in DEAD:
             self.sudo().write(
                 {"status": "revoked" if status == "revoked" else "invalid"}
             )
@@ -486,7 +513,7 @@ class PanAppsLink(models.Model):
             platform_message
             and isinstance(said, str)
             and said.strip()
-            and status not in ("revoked", "invalid", "wrong_database")
+            and status not in DEAD
             and not (refusals or {}).get(status)
         ):
             raise StoreRefused(said.strip()[:500], status)
@@ -495,6 +522,35 @@ class PanAppsLink(models.Model):
             _logger.warning("[Apps] %s answered HTTP %s (%r)", path, code, status)
             message = NOT_NOW
         raise StoreRefused(_(message), status)
+
+    def _keep_refusal(self, error):
+        """Write again what `store_call` wrote for a dead key, after the
+        savepoint or the raise that undid it: Settings then offers Connect
+        at once, not after the daily check. Any other error: nothing."""
+        status = getattr(error, "status", "")
+        if self and status in DEAD:
+            self.sudo().write(
+                {"status": "revoked" if status == "revoked" else "invalid"}
+            )
+        return status in DEAD
+
+    def _refused_notice(self, error):
+        """A screen's answer to a dead key: keep it (`_keep_refusal`), then
+        say so and reload, so the screen shows Not Connected. None when the
+        error is not about the key."""
+        if not self._keep_refusal(error):
+            return None
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("Not connected"),
+                "message": str(error.args[0]),
+                "type": "warning",
+                "sticky": False,
+                "next": {"type": "ir.actions.client", "tag": "reload"},
+            },
+        }
 
     # ---- the open store --------------------------------------------------
 
@@ -527,14 +583,15 @@ class PanAppsLink(models.Model):
                     platform.SEARCH_PATH, ask, method="GET", refusals=SEARCH_REFUSALS
                 )
         except UserError as error:
+            if link._keep_refusal(error):
+                # Not connected any more: the sentence, and Connect beside it.
+                return {"results": [], "message": str(error.args[0]), "connect": True}
             return {"results": [], "message": str(error.args[0])}
         rows = answer.get("results") if isinstance(answer, dict) else None
         if not isinstance(rows, list):
             return {
                 "results": [],
-                "message": _(
-                    "Pantalytics sent an answer this Odoo cannot read. Try again in a minute."
-                ),
+                "message": _(UNREADABLE),
             }
         results = [self._search_result(row) for row in rows if isinstance(row, dict)]
         results = [row for row in results if row["module"]]
@@ -677,9 +734,21 @@ class PanAppsLink(models.Model):
                 }
             )
             return
+        active = payload.get("status") != "revoked"
+        pairing = (
+            {
+                "user_code": False,
+                "verify_url": False,
+                "device_token": False,
+                "pairing_expires": False,
+            }
+            if active
+            else {}
+        )
         self.sudo().write(
             {
-                "status": "revoked" if payload.get("status") == "revoked" else "active",
+                **pairing,
+                "status": "active" if active else "revoked",
                 "staging": bool(payload.get("staging")),
                 "valid_until": platform.naive_utc(payload.get("valid_until")),
                 "entitlement_json": json.dumps(payload, sort_keys=True),

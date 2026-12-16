@@ -228,8 +228,10 @@ class TestStoreSearch(PanAppsCase):
         self.platform.answers[platform.SEARCH_PATH] = (401, {})
         got = self.Link.search_store("queue")
         self.assertEqual(got["message"], REFUSALS["invalid"])
-        # As for every store call: the refusal is undone with the call.
-        self.assertEqual(link.status, "active")
+        # The key is dead: Settings offers Connect at once, and so does
+        # this screen.
+        self.assertTrue(got["connect"])
+        self.assertEqual(link.status, "invalid")
 
     def test_no_answer_is_a_sentence(self):
         self._connect()

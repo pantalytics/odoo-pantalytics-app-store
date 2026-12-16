@@ -9,6 +9,7 @@
   Sign In was pressed."""
 
 from odoo import http
+from odoo.exceptions import UserError
 from odoo.http import request
 
 from ..models.link import CONNECT_BACK_KEY, WAIT_ONCE, remember_notice, safe_back
@@ -20,11 +21,22 @@ class PanAppsReturn(http.Controller):
     def pantalytics_return(self, **_kwargs):
         if request.env.user.has_group("base.group_system"):
             link = request.env["pan.apps.link"].current()
+            failed = False
             if link and link.status == "pending":
-                link.with_user(request.env.user).with_context(
-                    **{WAIT_ONCE: True}
-                ).action_check_approval()
-            if link and link.status == "pending":
+                try:
+                    link.with_user(request.env.user).with_context(
+                        **{WAIT_ONCE: True}
+                    ).action_check_approval()
+                except UserError as error:
+                    # Pantalytics did not answer: a page of Odoo's with the
+                    # sentence, never a bare error page. The pairing stays.
+                    failed = True
+                    remember_notice(
+                        request.env._("Not connected yet"),
+                        str(error.args[0]),
+                        "warning",
+                    )
+            if link and link.status == "pending" and not failed:
                 # Nothing to land on silently: say what is still to do.
                 remember_notice(
                     request.env._("Not connected yet"),

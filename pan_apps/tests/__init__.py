@@ -14,6 +14,7 @@ from . import (
     test_preferences,  # noqa: F401
     test_quiet_sync,  # noqa: F401
     test_rights,  # noqa: F401
+    test_seams,  # noqa: F401
     test_self_install,  # noqa: F401
     test_settings_rows,  # noqa: F401
     test_sign_in_button,  # noqa: F401

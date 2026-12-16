@@ -41,7 +41,7 @@ from odoo.modules.module import Manifest
 
 from . import platform
 from .ir_module_module_self import CONNECT_MESSAGE
-from .link import NO_PERSON, NOT_NOW, REFUSALS, remember_notice
+from .link import NO_PERSON, NOT_NOW, REFUSALS, UNREADABLE, remember_notice
 from .link_sign_in import INSTALL_AFTER_CONNECT_PARAM
 
 _logger = logging.getLogger(__name__)
@@ -147,6 +147,9 @@ class IrModuleModule(models.Model):
         """Read the store and bring the module records in line with it."""
         link = self._pan_link()
         answer = link.store_call(platform.STATE_PATH, {}, quiet=("not_hosted",))
+        if answer is not None and not isinstance(answer.get("apps"), list):
+            # A 200 that is no state answer: change nothing.
+            raise UserError(_(UNREADABLE))
         if answer is None:
             # An Odoo we do not host is connected all the same: its apps
             # come from the public catalog and its host installs them.
@@ -199,6 +202,8 @@ class IrModuleModule(models.Model):
         if code != 200:
             _logger.warning("[Apps] the catalog answered HTTP %s", code)
             raise UserError(_(NOT_NOW))
+        if not isinstance(answer.get("apps"), list):
+            raise UserError(_(UNREADABLE))
         self._pan_apply_store(answer, catalog=True)
 
     @api.model
@@ -319,6 +324,7 @@ class IrModuleModule(models.Model):
                 self._pan_sync()
         except Exception as error:  # noqa: BLE001 - recorded, never raised
             _logger.warning("[Apps] store sync failed: %s", error)
+            link._keep_refusal(error)
             link.sudo().write({"last_error": str(error)[:250]})
             self.env["ir.config_parameter"].sudo().set_param(
                 SYNC_TRIED_PARAM, fields.Datetime.to_string(fields.Datetime.now())
@@ -400,7 +406,9 @@ class IrModuleModule(models.Model):
                 ),
                 "type": "info",
                 "sticky": False,
-                "next": {"type": "ir.actions.client", "tag": "reload"},
+                # Only the cards again: the search the person typed stays,
+                # and so does the card they pressed.
+                "next": {"type": "ir.actions.client", "tag": "soft_reload"},
             },
         }
 
@@ -521,9 +529,9 @@ class IrModuleModule(models.Model):
             for module in ours:
                 module._pan_refuse_here()
             ours._pan_queue("update")
-            return {"type": "ir.actions.client", "tag": "reload"}
+            return {"type": "ir.actions.client", "tag": "soft_reload"}
         ours._pan_update_hosted()
-        return {"type": "ir.actions.client", "tag": "reload"}
+        return {"type": "ir.actions.client", "tag": "soft_reload"}
 
     def _pan_update_hosted(self):
         """Ask the platform to update these apps."""
@@ -535,5 +543,11 @@ class IrModuleModule(models.Model):
 
     def action_pan_retry_sync(self):
         self._pan_check_admin()
-        self._pan_sync()
+        try:
+            self._pan_sync()
+        except UserError as error:
+            notice = self.env["pan.apps.link"].current()._refused_notice(error)
+            if notice is None:
+                raise
+            return notice
         return {"type": "ir.actions.client", "tag": "reload"}

@@ -18,11 +18,13 @@ A copy (staging) reads the list and never proposes or votes.
 
 import logging
 
+import psycopg2
+
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from . import platform
-from .link import StoreRefused
+from .link import UNREADABLE, StoreRefused
 
 _logger = logging.getLogger(__name__)
 
@@ -104,6 +106,11 @@ class PanAppsIdea(models.Model):
         return link
 
     @api.model
+    def _pan_link_or_none(self):
+        """The link row, connected or not (an empty recordset when none)."""
+        return self.env["pan.apps.link"].current()
+
+    @api.model
     def _pan_call(self, path, body, timeout=platform.TIMEOUT):
         return self._pan_link().store_call(
             path, body, refusals=REFUSALS, timeout=timeout
@@ -115,6 +122,9 @@ class PanAppsIdea(models.Model):
         changed is written: two tabs reading the same list at once then
         do not get in each other's way."""
         answer = self._pan_call(platform.IDEAS_LIST_PATH, {}, timeout=timeout)
+        if not isinstance(answer.get("ideas"), list):
+            # A 200 that is no list of ideas: keep the rows as they are.
+            raise UserError(_(UNREADABLE))
         voted = answer.get("voted_this_week_for")
         Idea = self.sudo()
         seen = set()
@@ -140,7 +150,13 @@ class PanAppsIdea(models.Model):
             }
             record = Idea.search([("idea_id", "=", idea_id)], limit=1)
             if not record:
-                Idea.create(vals)
+                try:
+                    with self.env.cr.savepoint():
+                        Idea.create(vals)
+                except psycopg2.IntegrityError:
+                    # Another tab or a double press wrote this idea a moment
+                    # ago: its row stands, nothing to say.
+                    _logger.info("[Apps] idea %s was written meanwhile", idea_id)
                 continue
             fields_ = record._fields
             changed = {
@@ -166,6 +182,7 @@ class PanAppsIdea(models.Model):
                 self._pan_sync(timeout=timeout)
         except UserError as error:
             _logger.warning("[Apps] reading Ideas failed: %s", error)
+            self._pan_link_or_none()._keep_refusal(error)
             return str(error.args[0])
         return None
 
@@ -196,7 +213,13 @@ class PanAppsIdea(models.Model):
         }
 
     def action_refresh(self):
-        self._pan_sync()
+        try:
+            self._pan_sync()
+        except UserError as error:
+            notice = self._pan_link_or_none()._refused_notice(error)
+            if notice is None:
+                raise
+            return notice
         return {"type": "ir.actions.client", "tag": "reload"}
 
     # ---- acting --------------------------------------------------------

@@ -195,6 +195,22 @@ class PanAppsLink(models.Model):
                 list(sent["apps"]), answer.get("apps"), sent["db_uuid"]
             )
 
+    @api.model
+    def accept_key(self, key):
+        # A new key is this database's: the carried apps' answers signed
+        # for another database (a restore) must not stand until the next
+        # heartbeat.
+        if isinstance(key, str) and key.startswith("mp_"):
+            here = self._db_uuid()
+            for row in self.env["pan.apps.entitlement"].sudo().search([]):
+                try:
+                    named = json.loads(row.entitlement_json or "{}").get("db_uuid")
+                except (ValueError, AttributeError):
+                    named = None
+                if named and named != here:
+                    row.write({"entitlement_json": False, "valid_until": False})
+        return super().accept_key(key)
+
     def action_disconnect(self):
         result = super().action_disconnect()
         self.env["pan.apps.entitlement"].sudo().search([]).unlink()
