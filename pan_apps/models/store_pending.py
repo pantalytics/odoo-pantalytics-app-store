@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""The installs the host is doing, as Find more apps shows them: one row per
+"""The installs the host is doing, as Find More Apps shows them: one row per
 module, while the screen says Installing, or, once the platform said the
 install failed, the sentence that says so (every open tab shows it, until
 the next Install).

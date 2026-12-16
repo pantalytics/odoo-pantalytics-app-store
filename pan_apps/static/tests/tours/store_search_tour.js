@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-// Apps > Find more apps against the stand-in platform of test_store_search.
+// Apps > Find More Apps against the stand-in platform of test_store_search.
 import { registry } from "@web/core/registry";
 
 registry.category("web_tour.tours").add("pan_apps_store_search", {
@@ -13,7 +13,7 @@ registry.category("web_tour.tours").add("pan_apps_store_search", {
     ],
 });
 
-// Install from Find more apps on an Odoo Pantalytics hosts: the plan in a
+// Install from Find More Apps on an Odoo Pantalytics hosts: the plan in a
 // dialog, the unreviewed box, and the row waiting while the host installs.
 registry.category("web_tour.tours").add("pan_apps_store_install", {
     steps: () => [

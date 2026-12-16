@@ -56,7 +56,7 @@ A failure puts the old code back (`.pan_old`), leaves the app as it was and
 says why on its card (`pan_store_state` failed, `pan_store_error`).
 
 **Updates.** An app we installed here (`<module>/.pan_commit`) whose commit
-is not the catalog's for this series shows Update. With Automatic updates
+is not the catalog's for this series shows Update. With Automatic Updates
 on, the cron runs it: the same download and swap, then the module upgrade,
 the old code back when it fails.
 
@@ -74,7 +74,7 @@ shared folder, and a database can join a data_dir later. Each database keeps the
 or upgraded each of our modules at (`pan_apps.db_commit.<module>`). When
 the commit on disk is another one, another database updated the shared
 code: the cron upgrades this database's modules to it, whatever its
-Automatic updates switch says, since its code already changed. A failure
+Automatic Updates switch says, since its code already changed. A failure
 is on the card. Every process loads the new Python (see `fresh_code`).
 
 Odoo.sh builds from the project's git repository, so code put next to it is
@@ -608,7 +608,7 @@ class IrModuleModule(models.Model):
 
     @api.model
     def _pan_auto_update_due(self, auto_update):
-        """Automatic updates have something to do on this run."""
+        """Automatic Updates have something to do on this run."""
         return bool(
             auto_update
             and self._pan_self_path()
@@ -799,7 +799,7 @@ class IrModuleModule(models.Model):
         """Everything that puts code on disk or runs a module operation for
         our apps, holding the lock of the shared addons folder: catch up
         with code another database updated, the queued installs and updates,
-        and (`auto_update`) Automatic updates. Without the lock, nothing:
+        and (`auto_update`) Automatic Updates. Without the lock, nothing:
         the next run does it."""
         auto = auto_update and self._pan_self_path() and self._pan_auto_update_on()
         if not (self._pan_has_self_work(auto_update) or auto):
@@ -1278,7 +1278,7 @@ class IrModuleModule(models.Model):
 
     @api.model
     def _pan_auto_update(self):
-        """With Automatic updates on, update every app we installed here
+        """With Automatic Updates on, update every app we installed here
         that has a newer commit, in the cron with the lock held. Once per
         commit: one that failed waits for the next commit, or for Update.
         Never raises."""
