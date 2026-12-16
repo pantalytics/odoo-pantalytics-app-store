@@ -41,7 +41,7 @@ from odoo.modules.module import Manifest
 
 from . import platform
 from .ir_module_module_self import CONNECT_MESSAGE
-from .link import REFUSALS, remember_notice
+from .link import NO_PERSON, REFUSALS, remember_notice
 
 _logger = logging.getLogger(__name__)
 
@@ -112,7 +112,6 @@ class IrModuleModule(models.Model):
             # An Odoo we do not host is connected all the same: its apps
             # come from the public catalog and its host installs them.
             self._pan_read_catalog()
-            link._pan_keep_github(None)
             vals = {"last_sync": fields.Datetime.now()}
             if link.last_error == REFUSALS["not_hosted"]:
                 vals["last_error"] = False
@@ -124,8 +123,9 @@ class IrModuleModule(models.Model):
         params = self.env["ir.config_parameter"].sudo()
         if isinstance(auto, bool):
             params.set_param("pan_apps.auto_update", "on" if auto else "off")
-        # Whether GitHub is connected, and where to connect it (Settings).
-        link._pan_keep_github(answer)
+        # The acting administrator's own account and GitHub (Preferences,
+        # tab Pantalytics), when the call named them.
+        link._pan_keep_person(answer)
         # Whether a provider of ours puts the code here. A platform that
         # does not say keeps the path it had.
         self._pan_set_hosted(
@@ -295,7 +295,12 @@ class IrModuleModule(models.Model):
         """Read the store (every minute while something installs, else once
         an hour), then do this Odoo's own work on our apps' code (see
         `_pan_self_work`): what is queued and catching up with another
-        database at once, Automatic Updates after each hourly read."""
+        database at once, Automatic Updates after each hourly read. A
+        cron's calls are made for nobody: no person header (NO_PERSON)."""
+        return self.with_context(**{NO_PERSON: True})._pan_cron_sync()
+
+    @api.model
+    def _pan_cron_sync(self):
         link = self._pan_connected()
         busy = self.sudo().search_count(
             ["|", ("pan_store_state", "=", "installing"), ("pan_updating", "=", True)]

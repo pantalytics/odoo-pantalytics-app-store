@@ -47,6 +47,9 @@ class FakePlatform:
         raw = self.private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
         self.public = base64.b64encode(raw).decode()
         self.calls = []
+        #: The person key each call named (X-Pantalytics-Person), beside
+        #: `calls`: None for a call made for nobody.
+        self.persons = []
         self.apps = [_app()]
         self.auto_update = None
         # The platform hosts this Odoo, unless a test says otherwise.
@@ -67,8 +70,9 @@ class FakePlatform:
         ).decode()
         return {"entitlement": payload, "signature": signature}
 
-    def __call__(self, path, body, key=None, method="POST", timeout=None):
+    def __call__(self, path, body, key=None, method="POST", timeout=None, person=None):
         self.calls.append((method, path, body, key))
+        self.persons.append(person)
         if path in self.answers:
             return self.answers[path]
         if path == platform.HEARTBEAT_PATH:
@@ -89,7 +93,28 @@ class FakePlatform:
                 "verify_url_complete": "https://mcp.example.com/admin/link?code=ABCD-1234",
                 "device_token": "token",
             }
+        if path == platform.PERSON_START_PATH:
+            return 200, {
+                "status": "started",
+                "user_code": "WXYZ-5678",
+                "device_token": "person-token",
+                "verify_url": "https://mcp.example.com/admin/person",
+                "verify_url_complete": "https://mcp.example.com/admin/person?code=WXYZ-5678",
+                "expires_at": "2099-01-01T00:00:00+00:00",
+                "interval_seconds": 5,
+            }
+        if path == platform.PERSON_POLL_PATH:
+            return 200, {"status": "pending"}
         return 200, {"status": "ok"}
+
+    def person_of(self, path):
+        """The person key the last call to `path` named."""
+        for (_m, called, _b, _k), person in zip(
+            reversed(self.calls), reversed(self.persons), strict=True
+        ):
+            if called == path:
+                return person
+        raise AssertionError(f"{path} was not called")
 
     def paths(self):
         return [path for _m, path, _b, _k in self.calls]

@@ -130,7 +130,10 @@ PING_TIMEOUT = 5
 # What `other_databases` raises when it cannot tell.
 CANNOT_TELL = (OSError, LookupError, psycopg2.Error)
 ODOO_SH_PATHS = ("/home/odoo/src/odoo", "/home/odoo/data")
-CONNECT_MESSAGE = "Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps."
+CONNECT_MESSAGE = (
+    "Connect this Odoo to Pantalytics first: Sign In under Preferences, "
+    "tab Pantalytics."
+)
 MODULE_OPERATIONS = ("to install", "to upgrade", "to remove")
 
 purge_python = fresh_code.purge_python

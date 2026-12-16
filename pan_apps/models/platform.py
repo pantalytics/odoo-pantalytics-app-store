@@ -53,6 +53,15 @@ STORE_STATUS_PATH = "/api/v1/apps/store/status"
 # Put a GitHub repository on this Odoo (Apps > Add an Unlisted App): the host
 # adds its code, Apps installs its modules.
 REPO_ADD_PATH = "/api/v1/apps/repo/add"
+# One administrator's own Pantalytics Account (Preferences, tab
+# Pantalytics): the same device flow as the pairing, then a person key.
+PERSON_START_PATH = "/api/v1/apps/person/start"
+PERSON_POLL_PATH = "/api/v1/apps/person/poll"
+PERSON_SIGN_OUT_PATH = "/api/v1/apps/person/sign_out"
+#: The header that names the person a call is made for, beside the
+#: installation key. An unknown or revoked person key is ignored by the
+#: platform, never a refusal.
+PERSON_HEADER = "X-Pantalytics-Person"
 TIMEOUT = 20
 # The install waits for the host to attach the code: longer than any other
 # call.
@@ -113,11 +122,14 @@ def public_key():
     return override
 
 
-def call(path, body, key=None, method="POST", timeout=TIMEOUT):
+def call(path, body, key=None, method="POST", timeout=TIMEOUT, person=None):
     """(status code, JSON body) of one call. Never follows a redirect: the
     key goes to the platform's address and nowhere else. A GET has no body:
-    its fields travel in the query string."""
+    its fields travel in the query string. `person`, a person key, names
+    the administrator the call is made for (PERSON_HEADER)."""
     headers = {"Authorization": f"Bearer {key}"} if key else {}
+    if person:
+        headers[PERSON_HEADER] = person
     get = method == "GET"
     try:
         response = requests.request(

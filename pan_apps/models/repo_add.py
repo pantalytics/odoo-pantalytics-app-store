@@ -3,8 +3,10 @@
 
 The platform asks the host to add the repository's code on the branch of
 this Odoo's version; Apps then installs its modules as any other
-(`apps/pan_apps_repo.py` in odoo-mcp-pro-admin). A private repository
-needs GitHub connected to the workspace (Settings, Pantalytics Apps).
+(`apps/pan_apps_repo.py` in odoo-mcp-pro-admin). A public repository works
+for any administrator; a private one uses the GitHub that the signed-in
+administrator connected (Preferences, tab Pantalytics), and the platform
+otherwise refuses it with `github_not_connected` and its own sentence.
 
 The address is checked here first, so a typo costs no call: it is trimmed
 and must be a page on github.com. Every refusal of the platform carries its
@@ -28,9 +30,12 @@ class PanAppsRepoAdd(models.TransientModel):
     _name = "pan.apps.repo.add"
     _description = "Add an app from GitHub"
 
-    url = fields.Char("GitHub URL", required=True)
-    #: "connected", "not_connected" or empty: whether a private repository
-    #: can be added, and where to connect GitHub (link_github.py).
+    # Not required here: "Connect GitHub" must work before an address is
+    # typed. _clean_url refuses an empty one when Add is pressed.
+    url = fields.Char("GitHub URL")
+    #: "connected" or "not_connected": whether the acting administrator's
+    #: own GitHub lets a private repository in, and where they connect it
+    #: (link_github.py).
     github_state = fields.Char(compute="_compute_github")
     github_url = fields.Char(compute="_compute_github")
 
@@ -41,13 +46,13 @@ class PanAppsRepoAdd(models.TransientModel):
             wizard.github_url = url or False
 
     def action_connect_github(self):
-        """The admin panel's page where GitHub is connected, in a new tab."""
+        """The admin panel's page where this administrator connects GitHub,
+        in a new tab, once the platform said where; otherwise Preferences,
+        tab Pantalytics, where they sign in first."""
         _state, url = self.env["pan.apps.link"].github_state()
-        if not url:
-            raise UserError(
-                _("Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps.")
-            )
-        return {"type": "ir.actions.act_url", "url": url, "target": "new"}
+        if url:
+            return {"type": "ir.actions.act_url", "url": url, "target": "new"}
+        return self.env["res.users"].action_pan_apps_preferences()
 
     def _clean_url(self):
         url = (self.url or "").strip()
