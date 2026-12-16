@@ -10,7 +10,7 @@ On Odoo instances hosted by Pantalytics the server fetches the code and
 pairing with your Pantalytics account happens when the instance is built.
 It also runs on an Odoo you host yourself: see below.
 
-Apps > Find more apps searches the open store: OCA modules, apps from
+Apps > Find More Apps searches the open store: OCA modules, apps from
 apps.odoo.com and Pantalytics apps for your Odoo version, each with its
 label (Pantalytics, Reviewed, OCA or Unreviewed), licence and price.
 Modules already on this Odoo are marked Installed. On an Odoo hosted by
@@ -77,7 +77,7 @@ an app there once none of them needs that copy. Not seen: a database that
 another Odoo runs on this `data_dir` without any folder in `filestore`
 (attachments kept elsewhere, restored without its filestore).
 
-**Updates.** With Automatic updates on (Apps settings) a new version is
+**Updates.** With Automatic Updates on (Apps settings) a new version is
 downloaded and installed by the daily sync. With it off, the app shows
 Update.
 
@@ -125,7 +125,7 @@ database do not get it. Most self-hosted Odoos run on one server.
 anonymous ping: a random id for this database, the app, its version and
 your Odoo version. No names, no addresses, no data from your database.
 It is how we count installs that come straight from GitHub. Turn off
-Anonymous usage in Settings, Pantalytics Apps.
+Anonymous Usage in Settings, Pantalytics Apps.
 
 ## Layout
 

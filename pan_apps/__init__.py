@@ -72,7 +72,7 @@ def post_init_hook(env):
 def uninstall_hook(env):
     """Give the Apps tile Odoo's icon back, and Apps its own text when a
     search finds nothing: base's records keep the values this module
-    wrote, and the icon and Find more apps leave with the module."""
+    wrote, and the icon and Find More Apps leave with the module."""
     menu = env.ref("base.menu_management", raise_if_not_found=False)
     if menu and (menu.web_icon or "").startswith("pan_apps,"):
         menu.web_icon = APPS_ICON
