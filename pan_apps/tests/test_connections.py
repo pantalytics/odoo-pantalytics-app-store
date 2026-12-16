@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Settings' card of connections and Apps > Add from GitHub.
+"""Settings' card of connections and Apps > Add an unlisted app.
 
 GitHub: the state answer's `github` and `github_url` are kept by each sync
 and read by Settings; without them there is no GitHub row. Add from
@@ -104,6 +104,32 @@ class TestGithubRow(PanAppsCase):
 class TestRepoAdd(PanAppsCase):
     def _wizard(self, url):
         return self.env["pan.apps.repo.add"].create({"url": url})
+
+    def test_the_dialog_links_to_where_github_is_connected(self):
+        answer = {
+            "apps": self.platform.apps,
+            "hosted": True,
+            "github": "not_connected",
+            "github_url": PAGE,
+        }
+        self.platform.answers[platform.STATE_PATH] = (200, answer)
+        self._connect()
+        wizard = self._wizard(REPO)
+        self.assertEqual(
+            (wizard.github_state, wizard.github_url), ("not_connected", PAGE)
+        )
+        action = wizard.action_connect_github()
+        self.assertEqual(
+            (action["type"], action["url"], action["target"]),
+            ("ir.actions.act_url", PAGE, "new"),
+        )
+
+    def test_without_a_github_page_the_dialog_sends_nowhere(self):
+        self._connect()
+        wizard = self._wizard(REPO)
+        self.assertFalse(wizard.github_state)
+        with self.assertRaises(UserError):
+            wizard.action_connect_github()
 
     def test_add_sends_the_trimmed_address_and_reads_the_store(self):
         self._connect()
