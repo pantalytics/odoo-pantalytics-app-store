@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Settings, Pantalytics Apps: the connection, Automatic updates and the
+"""Settings, Pantalytics Apps: the connection, Automatic Updates and the
 anonymous count.
 
-Automatic updates is on by default. On, every Pantalytics app is brought
+Automatic Updates is on by default. On, every Pantalytics app is brought
 to its newest version by itself. Off, Apps shows Update on an app with a
 newer version. On an Odoo we host the switch is the platform's to set on
 the server: saving it here tells the platform, and a save the platform did
@@ -10,7 +10,7 @@ not take is refused, so the page never says something the server does not
 do. An Odoo that installs our apps itself keeps the switch here alone.
 Stored as `pan_apps.auto_update` = on / off (no value is on).
 
-Anonymous usage (on by default) counts installs and updates without
+Anonymous Usage (on by default) counts installs and updates without
 saying who: `pan_apps.anonymous_usage` = on / off.
 
 The section is one card of rows (views/res_config_settings_views.xml): the
@@ -31,8 +31,8 @@ USAGE_PARAM = "pan_apps.anonymous_usage"
 class ResConfigSettings(models.TransientModel):
     _inherit = "res.config.settings"
 
-    pan_apps_auto_update = fields.Boolean("Automatic updates", default=True)
-    pan_apps_anonymous_usage = fields.Boolean("Anonymous usage", default=True)
+    pan_apps_auto_update = fields.Boolean("Automatic Updates", default=True)
+    pan_apps_anonymous_usage = fields.Boolean("Anonymous Usage", default=True)
     pan_apps_status = fields.Char(compute="_compute_pan_apps_link")
     pan_apps_connected = fields.Boolean(compute="_compute_pan_apps_link")
     pan_apps_pending = fields.Boolean(compute="_compute_pan_apps_link")
@@ -56,7 +56,7 @@ class ResConfigSettings(models.TransientModel):
     @api.depends("company_id")
     def _compute_pan_apps_github(self):
         state, url = self.env["pan.apps.link"].github_state()
-        label = {"connected": _("Connected"), "not_connected": _("Not connected")}
+        label = {"connected": _("Connected"), "not_connected": _("Not Connected")}
         for settings in self:
             settings.pan_apps_github = label.get(state, False)
             settings.pan_apps_github_url = url or False

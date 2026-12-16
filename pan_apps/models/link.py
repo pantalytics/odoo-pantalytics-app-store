@@ -84,7 +84,7 @@ def _referer_path():
 
 
 STATUS = [
-    ("not_connected", "Not connected"),
+    ("not_connected", "Not Connected"),
     ("pending", "Waiting for approval"),
     ("active", "Connected"),
     ("revoked", "Disconnected at Pantalytics"),
@@ -132,7 +132,7 @@ class NoAnswerInTime(UserError):
     be doing what it was asked."""
 
 
-#: What Find more apps says on an Odoo that is not connected.
+#: What Find More Apps says on an Odoo that is not connected.
 SEARCH_CONNECT = (
     "Connect this Odoo to Pantalytics first to search the store: "
     "Settings, Pantalytics Apps."
@@ -378,7 +378,7 @@ class PanAppsLink(models.Model):
     @api.model
     def search_store(self, query="", sources=None):
         """Search the open store: any module, from any source, for this Odoo's
-        series (Apps > Find more apps). Returns {"results": [...], "message":
+        series (Apps > Find More Apps). Returns {"results": [...], "message":
         ""}; a refusal or no answer is the message, never an error, so the
         screen can show it next to the search box."""
         self._check_admin()
@@ -467,7 +467,7 @@ class PanAppsLink(models.Model):
             "license": text("license"),
             "version": text("version"),
             "price": price,
-            # Not installed from Find more apps: a paid app needs its plan.
+            # Not installed from Find More Apps: a paid app needs its plan.
             # The platform's own word when it says; an older platform does
             # not, and then a price of 0, in any currency, is free.
             "paid": row.get("paid") is True

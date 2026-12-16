@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-// Apps > Find more apps: search the open store, any module from any source
+// Apps > Find More Apps: search the open store, any module from any source
 // (Pantalytics, the apps we reviewed, the workspace's own repositories), for this Odoo's version.
 // On an Odoo Pantalytics hosts (`can_install`), Install shows what it takes
 // and installs; elsewhere an installable result points to the Pantalytics
@@ -529,7 +529,7 @@ export class StoreSearch extends Component {
         this.action.doAction("base_setup.action_general_configuration");
     }
 
-    // Apps > Add an unlisted app: a repository onto this Odoo. Its apps show
+    // Apps > Add an Unlisted App: a repository onto this Odoo. Its apps show
     // in this search once it is added, so search again on the way back.
     addFromGithub() {
         this.action.doAction("pan_apps.action_pan_apps_repo_add", {
@@ -542,6 +542,6 @@ export class StoreSearch extends Component {
     }
 }
 
-StoreSearch.displayName = _t("Find more apps");
+StoreSearch.displayName = _t("Find More Apps");
 
 registry.category("actions").add("pan_apps.store_search", StoreSearch);

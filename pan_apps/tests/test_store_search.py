@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Apps > Find more apps: the search route of the open store, asked with
+"""Apps > Find More Apps: the search route of the open store, asked with
 the key, its answer as the screen shows it, and every refusal a sentence.
 
 The platform is stood in for at `platform.call`, as in test_pan_apps.
@@ -265,7 +265,7 @@ class TestStoreSearch(PanAppsCase):
 
 @tagged("post_install", "-at_install")
 class TestStoreInstall(PanAppsCase):
-    """Install from Find more apps: the plan, the install, the poll."""
+    """Install from Find More Apps: the plan, the install, the poll."""
 
     def setUp(self):
         super().setUp()

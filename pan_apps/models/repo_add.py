@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Apps > Add an unlisted app: put a GitHub repository on this Odoo.
+"""Apps > Add an Unlisted App: put a GitHub repository on this Odoo.
 
 The platform asks the host to add the repository's code on the branch of
 this Odoo's version; Apps then installs its modules as any other
@@ -96,7 +96,7 @@ class PanAppsRepoAdd(models.TransientModel):
             "tag": "display_notification",
             "params": {
                 "type": "success",
-                "message": _("Added %s. Its apps are in Find more apps.", repo),
+                "message": _("Added %s. Its apps are in Find More Apps.", repo),
                 "next": {"type": "ir.actions.act_window_close"},
             },
         }
