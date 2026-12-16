@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+"""Disconnect ends the pairing at Pantalytics too."""
+
+from odoo.tests import tagged
+
+from ..models import platform
+from ..models.link import NOT_ENDED
+from .test_pan_apps import KEY, PanAppsCase
+
+END = platform.LINK_END_PATH
+
+
+@tagged("post_install", "-at_install")
+class TestDisconnect(PanAppsCase):
+    def _settings(self):
+        return self.env["res.config.settings"].create({})
+
+    def _end_calls(self):
+        return [call for call in self.platform.calls if call[1] == END]
+
+    def _disconnect(self):
+        return self._settings().action_pan_apps_disconnect()
+
+    def test_disconnect_ends_the_pairing_at_pantalytics(self):
+        self._connect()
+        self.platform.answers[END] = (200, {"status": "ended"})
+        action = self._disconnect()
+        self.assertEqual(action, {"type": "ir.actions.client", "tag": "reload"})
+        ((method, _path, body, key),) = self._end_calls()
+        self.assertEqual((method, key), ("POST", KEY))
+        self.assertEqual(body, {"db_uuid": self.uuid})
+        link = self.Link.current()
+        self.assertEqual(link.status, "not_connected")
+        self.assertFalse(link.sudo().key)
+        self.assertFalse(link.last_error)
+
+    def test_pantalytics_not_reached_still_disconnects_and_says_so(self):
+        for answer in (
+            platform.PlatformTimeout(platform.NO_ANSWER),
+            platform.PlatformError(platform.NO_ANSWER),
+            (502, {}),
+            (429, {"status": "too_soon"}),
+        ):
+            with self.subTest(answer=answer):
+                self._connect()
+                self.platform.answers[END] = answer
+                action = self._disconnect()
+                link = self.Link.current()
+                self.assertEqual(link.status, "not_connected")
+                self.assertFalse(link.sudo().key)
+                self.assertEqual(action["tag"], "display_notification")
+                self.assertEqual(action["params"]["message"], NOT_ENDED)
+                self.assertEqual(action["params"]["next"]["tag"], "reload")
+                self.assertNotIn("—", NOT_ENDED)
+
+    def test_a_key_already_dead_there_says_nothing_more(self):
+        for answer in (
+            (403, {"status": "revoked"}),
+            (401, {}),
+            (403, {"status": "wrong_database"}),
+        ):
+            with self.subTest(answer=answer):
+                self._connect()
+                self.platform.answers[END] = answer
+                self.assertEqual(self._disconnect()["tag"], "reload")
+                self.assertEqual(self.Link.current().status, "not_connected")
+
+    def test_a_copy_with_productions_key_leaves_production_connected(self):
+        """Neutralized, and the platform never called it staging: the key
+        is production's, and ending it would disconnect production."""
+        self._connect()
+        self.params.set_param("database.is_neutralized", True)
+        self.assertEqual(self._disconnect()["tag"], "reload")
+        self.assertFalse(self._end_calls())
+        self.assertEqual(self.Link.current().status, "not_connected")
+
+    def test_a_staging_copy_ends_its_own_pairing(self):
+        self.platform.staging = True
+        self._connect()
+        self.params.set_param("database.is_neutralized", True)
+        self.platform.answers[END] = (200, {"status": "ended"})
+        self._disconnect()
+        self.assertEqual(len(self._end_calls()), 1)
+
+    def test_not_connected_asks_nothing(self):
+        self.Link.sudo().create({})
+        self.Link.current().action_disconnect()
+        self.assertFalse(self._end_calls())

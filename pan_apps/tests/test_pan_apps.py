@@ -55,6 +55,8 @@ class FakePlatform:
         # The platform hosts this Odoo, unless a test says otherwise.
         self.hosted = True
         self.staging = False
+        #: The workspace pan_apps' own signed answer names, when set.
+        self.workspace_name = None
         self.answers = {}
 
     def entitlement(self, db_uuid):
@@ -65,6 +67,8 @@ class FakePlatform:
             "staging": self.staging,
             "valid_until": "2099-01-01T00:00:00+00:00",
         }
+        if self.workspace_name is not None:
+            payload["workspace_name"] = self.workspace_name
         signature = base64.b64encode(
             self.private.sign(platform.canonical_json(payload))
         ).decode()
@@ -74,7 +78,10 @@ class FakePlatform:
         self.calls.append((method, path, body, key))
         self.persons.append(person)
         if path in self.answers:
-            return self.answers[path]
+            answer = self.answers[path]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
         if path == platform.HEARTBEAT_PATH:
             return 200, self.entitlement(body["db_uuid"])
         if path == platform.STATE_PATH:
@@ -83,6 +90,8 @@ class FakePlatform:
                 "auto_update": self.auto_update,
                 "hosted": self.hosted,
             }
+        if path == platform.LINK_END_PATH:
+            return 200, {"status": "ended"}
         if path == platform.CATALOG_PATH:
             return 200, {"apps": self.apps, "listings": {}}
         if path == platform.LINK_PREFIX + "/start":

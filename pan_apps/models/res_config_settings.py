@@ -94,9 +94,25 @@ class ResConfigSettings(models.TransientModel):
         return self.env["pan.apps.link"].action_connect()
 
     def action_pan_apps_disconnect(self):
-        """The Pantalytics row, connected: after the confirmation."""
-        self.env["pan.apps.link"].current().action_disconnect()
-        return {"type": "ir.actions.client", "tag": "reload"}
+        """The Pantalytics row, connected: after the confirmation. When
+        Pantalytics could not be told, the one sentence why, then the
+        reload."""
+        link = self.env["pan.apps.link"].current()
+        link.action_disconnect()
+        reload = {"type": "ir.actions.client", "tag": "reload"}
+        if not link.last_error:
+            return reload
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("Disconnected"),
+                "message": link.last_error,
+                "type": "warning",
+                "sticky": False,
+                "next": reload,
+            },
+        }
 
     def action_pan_apps_github(self):
         """The GitHub row."""

@@ -139,6 +139,11 @@ UNREADABLE = "Pantalytics sent an answer this Odoo cannot read. Try again in a m
 NOT_NOW = "Pantalytics could not do this right now. Try again in a few minutes."
 #: A second start within the platform's floor (429).
 TOO_MANY = "Too many tries. Wait a minute and try again."
+#: Disconnect when Pantalytics could not be told: done here all the same.
+NOT_ENDED = (
+    "This Odoo is disconnected, but Pantalytics could not be reached and "
+    "still lists it as connected."
+)
 
 
 #: A search is not about one app: its own sentences for these refusals.
@@ -414,8 +419,12 @@ class PanAppsLink(models.Model):
         return {"status": link.status, "last_error": link.last_error or ""}
 
     def action_disconnect(self):
+        """Forget the key here, after asking Pantalytics to end the pairing
+        (`_end_at_platform`). Pantalytics not reached: disconnected here all
+        the same, and `last_error` says so in one sentence."""
         self.ensure_one()
         self._check_admin()
+        ended = self._end_at_platform()
         self.sudo().write(
             {
                 "status": "not_connected",
@@ -423,10 +432,37 @@ class PanAppsLink(models.Model):
                 "staging": False,
                 "valid_until": False,
                 "entitlement_json": False,
-                "last_error": False,
+                "last_error": False if ended else _(NOT_ENDED),
             }
         )
         return True
+
+    def _end_at_platform(self):
+        """Ask Pantalytics to end this pairing, so the key stops working
+        there too (`link/end`). True when it did, or when there is nothing
+        of this database's to end: no key, the key is already dead there,
+        or it belongs to another database. A neutralized copy whose key the
+        platform never called staging holds production's key: ending it
+        would disconnect production, so it is left alone."""
+        key = self.sudo().key
+        if not key:
+            return True
+        if self.sees_a_copy() and not self.staging:
+            return True
+        try:
+            code, answer = self._call(
+                platform.LINK_END_PATH,
+                {"db_uuid": self._db_uuid()},
+                key=key,
+                timeout=platform.END_TIMEOUT,
+            )
+        except UserError:
+            return False
+        status = answer.get("status") or ("invalid" if code == 401 else "")
+        if (code == 200 and status == "ended") or status in DEAD:
+            return True
+        _logger.warning("[Apps] link/end answered HTTP %s (%r)", code, status)
+        return False
 
     # ---- calls ---------------------------------------------------------
 

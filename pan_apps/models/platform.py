@@ -28,6 +28,8 @@ ENV_URL = "PAN_APPS_SERVER_URL"
 ENV_PUBLIC_KEY = "PAN_APPS_PUBLIC_KEY"
 
 LINK_PREFIX = "/api/v1/apps/link"
+# Disconnect: the platform revokes this Odoo's key (POST {db_uuid}).
+LINK_END_PATH = LINK_PREFIX + "/end"
 HEARTBEAT_PATH = "/api/v1/apps/heartbeat"
 STATE_PATH = "/api/v1/apps/state"
 # Our apps for anyone, no key: what Apps shows before the Odoo is connected.
@@ -63,6 +65,8 @@ PERSON_SIGN_OUT_PATH = "/api/v1/apps/person/sign_out"
 #: platform, never a refusal.
 PERSON_HEADER = "X-Pantalytics-Person"
 TIMEOUT = 20
+#: Disconnect waits this long for the platform, then disconnects here only.
+END_TIMEOUT = 10
 #: The platform's floor between two polls of one pairing or sign-in
 #: (POLL_INTERVAL in odoo-mcp-pro-admin's apps/pairing.py): a poll inside
 #: it is answered `too_soon`.
