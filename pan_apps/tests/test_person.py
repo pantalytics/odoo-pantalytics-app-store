@@ -444,6 +444,13 @@ class TestRepoAddGithub(PersonCase):
             [(self.env.ref("pan_apps.view_users_form_pan_apps").id, "form")],
         )
 
+    def test_connect_github_works_before_an_address_is_typed(self):
+        self._connect()
+        wizard = self.env["pan.apps.repo.add"].with_user(self.bob).create({})
+        self.assertEqual(wizard.action_connect_github()["res_model"], "res.users")
+        with self.assertRaises(UserError):
+            wizard.action_add()
+
     def test_a_known_page_is_opened_in_a_new_tab(self):
         self._connect()
         self._sign_in(
