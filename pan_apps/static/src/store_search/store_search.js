@@ -38,6 +38,9 @@ export const UNSURE_MS = 2 * 60 * 1000;
 // The name of the app this Odoo just installed itself, across the reload
 // that follows, for the screen to say so once it is back.
 export const INSTALLED_KEY = "pan_apps.store_installed";
+// This screen's own address (apps_menu.xml, `path`), for the way back from
+// the approval page.
+export const STORE_SEARCH_PATH = "/odoo/find-apps";
 
 function errorText(error) {
     return error?.data?.message || error?.message || _t("Something went wrong. Try again.");
@@ -62,6 +65,9 @@ export class StoreInstallDialog extends Component {
     static components = { Dialog: LockableDialog };
     static props = {
         plan: Object,
+        // The name the row showed: the plan may carry only the module's
+        // technical name.
+        appName: { type: String, optional: true },
         // Can this Odoo install from this screen at all (the search's word).
         canInstall: Boolean,
         // A sentence to show first: why the plan is shown again.
@@ -88,7 +94,7 @@ export class StoreInstallDialog extends Component {
     }
 
     get name() {
-        return this.props.plan.result?.name || this.props.plan.module;
+        return this.props.appName || this.props.plan.result?.name || this.props.plan.module;
     }
 
     get title() {
@@ -418,6 +424,7 @@ export class StoreSearch extends Component {
             StoreInstallDialog,
             {
                 plan,
+                appName: app.name,
                 canInstall: this.state.canInstall,
                 notice,
                 onInstalled: (name, message, options) =>
@@ -527,10 +534,12 @@ export class StoreSearch extends Component {
         this.polls[module] = setTimeout(poll, POLL_MS);
     }
 
-    // Not connected: Sign In under Preferences, tab Pantalytics, pairs
-    // this Odoo (res_users.py).
-    async openPreferences() {
-        const action = await this.orm.call("res.users", "action_pan_apps_preferences", []);
+    // Not connected: the approval page at once, as Activate on a paid app
+    // does, and back on this screen afterwards (link.py, `pan_apps_back`).
+    async connect() {
+        const action = await this.orm.call("pan.apps.link", "action_sign_in", [], {
+            context: { pan_apps_back: STORE_SEARCH_PATH },
+        });
         this.action.doAction(action);
     }
 

@@ -65,10 +65,13 @@ class SearchPlatform(FakePlatform):
         self.install_answer = {"status": "ok", "installing": True}
         # How the host's install goes (the status route).
         self.status_answer = (200, {"state": "attaching", "reason": ""})
+        # The plan's name; the platform sends the technical name when its
+        # index has none.
+        self.plan_name = "Job Queue"
 
     def plan(self, module):
         return {
-            "result": _result(module, "Job Queue"),
+            "result": _result(module, self.plan_name),
             "plan": {
                 "ok": True,
                 "install": [module],
@@ -552,6 +555,8 @@ class TestStoreSearchTour(HttpCase):
 
     def test_install_from_find_more_apps(self):
         self.platform.can_install = True
+        # The dialog says the name the row showed, not the plan's module name.
+        self.platform.plan_name = "queue_job"
         self.start_tour("/odoo/find-apps", "pan_apps_store_install", login="admin")
         self.assertIn(
             (
