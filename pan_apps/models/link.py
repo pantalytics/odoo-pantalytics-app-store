@@ -119,7 +119,7 @@ REFUSALS = {
     "wrong_database": "The connection to Pantalytics belongs to another database. Sign in again under Preferences, tab Pantalytics.",
     "store_unavailable": "The store is not available right now. Try again in a few minutes.",
     "revoked": "Pantalytics disconnected this Odoo. Sign in again under Preferences, tab Pantalytics.",
-    "github_not_connected": "A private repository needs GitHub. Connect GitHub under Preferences, tab Pantalytics.",
+    "github_not_connected": "A private repository needs your company's GitHub connected. Connect GitHub under Preferences, tab Pantalytics.",
     "invalid": "Pantalytics no longer recognises this Odoo. Sign in again under Preferences, tab Pantalytics.",
 }
 

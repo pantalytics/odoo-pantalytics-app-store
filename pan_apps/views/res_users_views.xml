@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <!-- Preferences, tab Pantalytics (models/res_users.py): the
-         administrator's own Pantalytics Account and GitHub, as rows like
+         administrator's own Pantalytics Account and the company's GitHub
+         (one per workspace, link_github.py), as rows like
          Settings, Pantalytics Apps (static/src/settings.scss). A row's click
          does what its state needs. Administrators only; the person key
          itself is never on the form. -->
@@ -36,7 +37,7 @@
                             </a>
                         </div>
                         <div class="small text-muted mt-2">
-                            Your own Pantalytics Account installs apps and adds repositories in your name. Your GitHub lets you add private repositories.
+                            Your Pantalytics Account is yours. GitHub is your company's, connected once for everyone.
                         </div>
                     </div>
                 </page>

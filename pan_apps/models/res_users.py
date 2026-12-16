@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Preferences, tab Pantalytics: an administrator's own Pantalytics Account
-and GitHub.
+and the workspace's GitHub.
 
 **Sign In.** On an Odoo that is not paired yet, Sign In runs the pairing
 (`pan.apps.link.action_connect`): its approval also signs in the person
@@ -51,13 +51,6 @@ class ResUsers(models.Model):
     pan_apps_person_email = fields.Char(
         "Pantalytics Account Email", groups=ADMIN, copy=False
     )
-    pan_apps_github = fields.Selection(
-        [("connected", "Connected"), ("not_connected", "Not Connected")],
-        "GitHub",
-        groups=ADMIN,
-        copy=False,
-    )
-    pan_apps_github_url = fields.Char("GitHub Page", groups=ADMIN, copy=False)
     #: The sign-in under way: the device token its poll collects with.
     pan_apps_person_token = fields.Char(groups=ADMIN, copy=False)
 
@@ -73,7 +66,14 @@ class ResUsers(models.Model):
     )
 
     def _compute_pan_apps_account(self):
-        github = {"connected": _("Connected")}
+        Link = self.env["pan.apps.link"]
+        state, _url = Link.github_state()
+        github = _("Not Connected")
+        if state == "connected":
+            accounts = Link.github_accounts()
+            github = (
+                _("Connected · %s", ", ".join(accounts)) if accounts else _("Connected")
+            )
         for user in self:
             data = user.sudo()
             signed_in = bool(data.pan_apps_person_key)
@@ -87,9 +87,7 @@ class ResUsers(models.Model):
                 if signed_in
                 else _("Not Signed In")
             )
-            user.pan_apps_github_status = (
-                github.get(data.pan_apps_github) if signed_in else None
-            ) or _("Not Connected")
+            user.pan_apps_github_status = github
 
     # ---- who may ------------------------------------------------------------
 
@@ -155,10 +153,12 @@ class ResUsers(models.Model):
         return {"type": "ir.actions.client", "tag": "reload"}
 
     def action_pan_apps_github(self):
-        """The GitHub row: the platform's page where this administrator
-        connects GitHub, in a new tab. Not signed in: Sign In first."""
+        """The GitHub row: the platform's page where the workspace's GitHub
+        is connected, in a new tab. Not connected to Pantalytics yet: Sign
+        In first, which pairs this Odoo."""
         self._pan_apps_check_self()
-        if not self.sudo().pan_apps_person_key:
+        link = self.env["pan.apps.link"].current()
+        if not link or link.status != "active":
             return self.action_pan_apps_sign_in()
         _state, url = self.env["pan.apps.link"].github_state()
         if not url:
@@ -239,8 +239,6 @@ class ResUsers(models.Model):
                 "pan_apps_person_key": key.strip(),
                 "pan_apps_person_name": _text(answer.get("name")) or False,
                 "pan_apps_person_email": _text(answer.get("email")) or False,
-                "pan_apps_github": False,
-                "pan_apps_github_url": False,
                 "pan_apps_person_token": False,
             }
         )
@@ -262,8 +260,6 @@ class ResUsers(models.Model):
                 "pan_apps_person_key": False,
                 "pan_apps_person_name": False,
                 "pan_apps_person_email": False,
-                "pan_apps_github": False,
-                "pan_apps_github_url": False,
                 "pan_apps_person_token": False,
             }
         )

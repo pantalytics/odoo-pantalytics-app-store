@@ -34,6 +34,20 @@ class TestSettingsCard(PanAppsCase):
         for gone in ("action_pan_apps_workspace", "action_pan_apps_github"):
             self.assertNotIn(gone, arch)
         self.assertNotIn("Pantalytics Workspace", arch)
+        self.assertIn("action_pan_apps_preferences", arch)
+        self.assertIn(
+            "Sign in to Pantalytics and connect GitHub under Preferences, tab Pantalytics.",
+            arch,
+        )
+
+    def test_the_line_opens_preferences_on_the_tab(self):
+        action = (
+            self.env["res.config.settings"].create({}).action_pan_apps_preferences()
+        )
+        self.assertEqual(
+            action["views"],
+            [(self.env.ref("pan_apps.view_users_form_pan_apps").id, "form")],
+        )
 
 
 @tagged("post_install", "-at_install")
