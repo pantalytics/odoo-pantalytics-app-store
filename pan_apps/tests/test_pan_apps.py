@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Apps in a real Odoo: the store's records, Activate through the platform,
-Update, Automatic updates, the signed check and copies.
+Update, Automatic Updates, the signed check and copies.
 
 The platform is stood in for at `platform.call`, the one door every call
 goes through, and signs with a key made here.
@@ -337,7 +337,7 @@ class TestPanApps(PanAppsCase):
         install = [c for c in self.platform.calls if c[1] == platform.INSTALL_PATH]
         self.assertEqual(len(install), 1)
 
-    # --- Update and Automatic updates ---
+    # --- Update and Automatic Updates ---
 
     def test_update_asks_the_platform(self):
         self.platform.apps = [

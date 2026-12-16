@@ -73,8 +73,8 @@
         <field name="arch" type="xml">
             <search string="Ideas">
                 <field name="title"/>
-                <filter name="open" string="Open to votes" domain="[('state', 'in', ('proposed', 'voting'))]"/>
-                <filter name="mine" string="Proposed by your workspace" domain="[('proposed_here', '=', True)]"/>
+                <filter name="open" string="Open to Votes" domain="[('state', 'in', ('proposed', 'voting'))]"/>
+                <filter name="mine" string="Proposed by Your Workspace" domain="[('proposed_here', '=', True)]"/>
                 <group>
                     <filter name="by_state" string="State" context="{'group_by': 'state'}"/>
                 </group>
@@ -107,7 +107,7 @@
         <field name="name">pan.apps.idea.propose.form</field>
         <field name="model">pan.apps.idea.propose</field>
         <field name="arch" type="xml">
-            <form string="Propose an idea">
+            <form string="Propose an Idea">
                 <field name="asked" invisible="1"/>
                 <p class="text-muted" invisible="asked">
                     Say what gets in your way, in plain words. Your workspace proposes it, and every workspace can vote.
@@ -129,7 +129,7 @@
                 <footer>
                     <button name="action_propose" type="object" string="Propose" class="btn-primary" invisible="asked"/>
                     <button name="action_propose_anyway" type="object" string="Mine is different, propose it" class="btn-primary" invisible="not asked"/>
-                    <button string="Cancel" special="cancel" class="btn-secondary"/>
+                    <button string="Discard" special="cancel" class="btn-secondary"/>
                 </footer>
             </form>
         </field>

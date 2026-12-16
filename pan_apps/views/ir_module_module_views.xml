@@ -18,12 +18,12 @@
             <xpath expr="//kanban" position="attributes">
                 <attribute name="can_open">1</attribute>
             </xpath>
-            <!-- Add an unlisted app: always in Apps' control panel, for an
+            <!-- Add an Unlisted App: always in Apps' control panel, for an
                  app Apps does not list (repo_add_views.xml). -->
             <xpath expr="//kanban/field[@name='to_buy']" position="before">
                 <header>
                     <button type="action" name="%(pan_apps.action_pan_apps_repo_add)d"
-                            string="Add an unlisted app" class="btn-secondary o_pan_apps_add_unlisted"
+                            string="Add an Unlisted App" class="btn-secondary o_pan_apps_add_unlisted"
                             display="always" groups="base.group_system"/>
                 </header>
             </xpath>
