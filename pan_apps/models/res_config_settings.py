@@ -13,9 +13,9 @@ Anonymous Usage (on by default) counts installs and updates without
 saying who: `pan_apps.anonymous_usage` = on / off.
 
 The section is one card of rows (views/res_config_settings_views.xml): the
-two switches, which wait for Save like any setting. Signing in to
-Pantalytics and connecting GitHub is each administrator's own, in
-Preferences, tab Pantalytics (res_users.py).
+two switches, which wait for Save like any setting. Under it one line
+links to Preferences, tab Pantalytics (res_users.py), where each
+administrator signs in and the company's GitHub is connected.
 """
 
 from odoo import api, fields, models
@@ -73,6 +73,10 @@ class ResConfigSettings(models.TransientModel):
         elif not self.env["ir.module.module"]._pan_self_path():
             link.store_call(platform.AUTO_UPDATE_PATH, {"enabled": want}, method="PUT")
         params.set_param(PARAM, "on" if want else "off")
+
+    def action_pan_apps_preferences(self):
+        """The line under the card: Preferences, tab Pantalytics."""
+        return self.env["res.users"].action_pan_apps_preferences()
 
     def action_pan_apps_connect(self):
         return self.env["pan.apps.link"].action_connect()

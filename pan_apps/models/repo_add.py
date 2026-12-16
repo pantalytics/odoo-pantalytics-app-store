@@ -4,8 +4,8 @@
 The platform asks the host to add the repository's code on the branch of
 this Odoo's version; Apps then installs its modules as any other
 (`apps/pan_apps_repo.py` in odoo-mcp-pro-admin). A public repository works
-for any administrator; a private one uses the GitHub that the signed-in
-administrator connected (Preferences, tab Pantalytics), and the platform
+for any administrator; a private one uses the company's GitHub, connected
+once for the workspace (Preferences, tab Pantalytics), and the platform
 otherwise refuses it with `github_not_connected` and its own sentence.
 
 The address is checked here first, so a typo costs no call: it is trimmed
@@ -33,9 +33,8 @@ class PanAppsRepoAdd(models.TransientModel):
     # Not required here: "Connect GitHub" must work before an address is
     # typed. _clean_url refuses an empty one when Add is pressed.
     url = fields.Char("GitHub URL")
-    #: "connected" or "not_connected": whether the acting administrator's
-    #: own GitHub lets a private repository in, and where they connect it
-    #: (link_github.py).
+    #: "connected" or "not_connected": whether the workspace's GitHub lets
+    #: a private repository in, and where it is connected (link_github.py).
     github_state = fields.Char(compute="_compute_github")
     github_url = fields.Char(compute="_compute_github")
 
@@ -46,9 +45,9 @@ class PanAppsRepoAdd(models.TransientModel):
             wizard.github_url = url or False
 
     def action_connect_github(self):
-        """The admin panel's page where this administrator connects GitHub,
+        """The admin panel's page where the company connects GitHub,
         in a new tab, once the platform said where; otherwise Preferences,
-        tab Pantalytics, where they sign in first."""
+        tab Pantalytics, where an administrator signs in first."""
         _state, url = self.env["pan.apps.link"].github_state()
         if url:
             return {"type": "ir.actions.act_url", "url": url, "target": "new"}
