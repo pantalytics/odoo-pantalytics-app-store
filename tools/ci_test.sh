@@ -3,6 +3,9 @@
 # its tests. The same script runs in CI and on a laptop; Docker is all it
 # needs. ODOO_IMAGE / PG_IMAGE override the images (e.g. a registry mirror).
 #
+# TEST_TAGS narrows the run (e.g. /pan_apps:TestContract) while working on
+# one file; CI runs them all.
+#
 # --mode=upgrade installs the release a customer runs first (BASE_REF,
 # default origin/<series>, the release branch), then upgrades it to this
 # checkout with -u and runs the tests there: the migrations run somewhere
@@ -30,10 +33,21 @@ docker run -d --name "$net-db" --network "$net" \
   -e POSTGRES_USER=odoo -e POSTGRES_PASSWORD=odoo -e POSTGRES_DB=postgres "$pg_image" >/dev/null
 for _ in $(seq 1 30); do docker exec "$net-db" pg_isready -U odoo >/dev/null 2>&1 && break; sleep 1; done
 
+# The platform's golden contracts, when its checkout is beside this one (or
+# PLATFORM_CHECKOUT names it): test_contract.py checks our copies are
+# byte-identical to its, and skips with the reason when they are not here.
+platform_fixtures="${PLATFORM_CHECKOUT:-$here/../odoo-mcp-pro-admin}/tests/fixtures"
+fixtures_mount=()
+if [[ -d "$platform_fixtures" ]]; then
+  fixtures_mount=(-v "$(cd "$platform_fixtures" && pwd):/mnt/platform-fixtures:ro"
+    -e PAN_APPS_PLATFORM_FIXTURES=/mnt/platform-fixtures)
+fi
+
 # The image's entrypoint takes the database from HOST / USER / PASSWORD.
 odoo_run() {
   local addons="$1"; shift
   docker run --rm --network "$net" -v "$addons:/mnt/extra-addons:ro" \
+    "${fixtures_mount[@]}" \
     ${server_url:+-e PAN_APPS_SERVER_URL="$server_url"} \
     -e HOST="$net-db" -e USER=odoo -e PASSWORD=odoo "$odoo_image" \
     odoo -d ci \
@@ -56,7 +70,7 @@ if [[ "$mode" == upgrade ]]; then
   install="-u"
 fi
 odoo_run "$here" "$install" pan_apps,hr \
-  --test-enable --test-tags=pan_apps --stop-after-init --log-level=test 2>&1 | tee "$log"
+  --test-enable --test-tags="${TEST_TAGS:-pan_apps}" --stop-after-init --log-level=test 2>&1 | tee "$log"
 
 summary="$(grep -E "[0-9]+ failed, [0-9]+ error\(s\) of [0-9]+ tests" "$log" | tail -1 || true)"
 echo "summary: ${summary:-none}"

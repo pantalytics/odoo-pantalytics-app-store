@@ -3,6 +3,7 @@ from . import (
     test_carried,  # noqa: F401
     test_connect,  # noqa: F401
     test_connections,  # noqa: F401
+    test_contract,  # noqa: F401
     test_curated,  # noqa: F401
     test_disconnect,  # noqa: F401
     test_ideas,  # noqa: F401
