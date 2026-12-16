@@ -5,11 +5,18 @@ Platform side: `pantalytics/odoo-mcp-pro-admin`, same branch name.
 
 ## Goal
 
-Every Odoo administrator signs in with their own Pantalytics Account and
-connects their own GitHub, from the avatar menu: Preferences, tab
+Every Odoo administrator signs in with their own Pantalytics Account, from
+the avatar menu: Preferences, tab
 Pantalytics. An implementation partner signs in with their partner account
 and approves for the customer, so the work does not stop when one person
 leaves (continuity).
+
+## Decision (16 Dec)
+
+GitHub is the company's: one connection per workspace (the GitHub
+organization), so it keeps working when the administrator who connected it
+leaves. Who connected it is recorded, it does not gate access. The
+Pantalytics Account stays per person.
 
 ## Done
 

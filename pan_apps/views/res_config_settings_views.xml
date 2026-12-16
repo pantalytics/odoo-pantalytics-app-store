@@ -29,6 +29,10 @@
                             <div class="small text-muted mt-2 o_pan_apps_copy" invisible="not pan_apps_copy">
                                 This database is a copy. Install apps on the production database.
                             </div>
+                            <div class="small text-muted mt-2 o_pan_apps_preferences_help">
+                                <button name="action_pan_apps_preferences" type="object" class="btn btn-link p-0 align-baseline"
+                                        string="Sign in to Pantalytics and connect GitHub under Preferences, tab Pantalytics."/>
+                            </div>
                             <div class="small text-muted mt-2 o_pan_apps_usage_help">
                                 Anonymous Usage counts installs and updates of Pantalytics apps without saying who: a random number for this database, the app, its version and the Odoo version.
                             </div>
