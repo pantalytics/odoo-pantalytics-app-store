@@ -1,0 +1,116 @@
+# Scenarios: Pantalytics Apps (`pan_apps`)
+
+The user stories this module promises, one line per flow, derived from the
+README and `docs/plans/` (not from the code). Cross-repository flows (Mail Pro
+on pan_apps, the hosting agent, the panel) are also in
+`docs/plans/platform-scenarios.md` in odoo-mcp-pro-admin.
+
+Kinds: happy, edge, error, rights, version (18/19/20), upgrade, UI.
+Proof: **test** = `pan_apps/tests` via `tools/ci_test.sh` (official image, no
+Chrome, so tours skip); **e2e** = `tools/e2e_self_hosted.sh` (CI, stub
+platform, real GitHub downloads); **pw** = Playwright
+(`tools/e2e_mail_pro_activate.sh`, by hand); **api** = a script against a
+running platform; **hurried** = someone who does not know the UI.
+Status: ✓ proven, ✗ known gap, ? unproven.
+
+Baseline 2026-12-16 (branch claude/sweet-gates-fdzkqg, 19.0.1.15.0): see the
+last section.
+
+## Apps without the noise (curated-store.md, step 1)
+
+| Flow | Kinds | Proof | Status |
+|---|---|---|---|
+| An administrator opens Apps and sees Odoo's apps and ours, nothing technical | happy, UI | test `test_curated` | ✓ |
+| Developer mode shows Odoo's full list and the links to apps.odoo.com | edge, rights | test `test_curated` | ✓ |
+| A search in Apps that finds nothing offers Find More Apps | edge, UI | test `test_apps_icon` | ✓ |
+| Uninstalling pan_apps gives Apps its own icon and text back | upgrade | test `test_apps_icon` | ✓ |
+| A hurried user finds an app by searching, not browsing | UI | hurried | ? |
+
+## Find, read about and install an app (curated-store.md steps 2, 3; README)
+
+| Flow | Kinds | Proof | Status |
+|---|---|---|---|
+| Find More Apps lists Pantalytics, Reviewed, OCA and Unreviewed apps for this version, installed ones marked | happy, UI | test `test_store_search`; tour skips in CI | ✓ test, ? browser |
+| Not connected, Find More Apps says connect first and asks nothing | edge | test `test_store_search` | ✓ |
+| An app page shows rating (from 5), installs, size, screenshots, What's New | happy, UI | test `test_listing` | ✓ test, ? browser |
+| Our app page shows price, plan, usage and Manage plan (administrators) | happy, rights | test `test_listing` | ✓ test, ? platform sends `listing` |
+| Install on an Odoo we host shows what the app takes, installs it, row says Installing after a reload | happy, UI | test `test_store_robust`, contract file shared with the platform | ✓ test, ? api |
+| An unreviewed app asks to confirm first | rights, UI | test `test_store_robust` (plan) | ✓ test, ? browser |
+| A failed install says why and offers Install again | error | test `test_store_robust` | ✓ |
+| The platform does not answer in time: plain sentence, maybe under way | error | test `test_store_robust` | ✓ |
+| Two tabs click Install on the same app | edge | test `test_store_robust` (own cursor) | ✓ |
+| Every platform refusal reads as a sentence, no codes | error, UI | test `test_store_robust`, `test_pan_apps` | ✓ |
+| A copy (neutralized or staging) installs nothing and says so | rights | test `test_pan_apps`, `test_self_install` | ✓ |
+
+## Self-hosted Odoo (self-hosted.md "Done when")
+
+| Flow | Kinds | Proof | Status |
+|---|---|---|---|
+| Pantalytics Apps lists our apps without an account | happy | e2e `catalog.py` | ✓ |
+| Activate on a free app installs it in one step, no sign-in | happy | e2e `install_free.py`, test | ✓ |
+| Activate on a paid app asks to connect, then installs by itself | happy | e2e `install_paid.py`; pw by hand | ✓ e2e, ? pw this night |
+| A newer release arrives through Automatic Updates, or Update when off | happy, upgrade | e2e `update.py`, test | ✓ |
+| A download that is not the catalog's commit is refused on the card | error | e2e `verify_refused.py`, test | ✓ |
+| AI Pro installs its Python packages, asks for a restart, then finishes | happy, edge | e2e `install_ai.py`, `after_restart_ai.py` | ✓ |
+| Another database on the same data_dir: nothing changes and the card says why | edge, error | test `test_self_install` | ✓ test, ? e2e |
+| Odoo.sh: Activate says which repository and branch to add as a submodule | edge | test | ✓ |
+| The same on Odoo 18 and 20 | version | CI on the 18.0 / 20.0 branches | ? not run from main |
+| Anonymous count on install; off switch in Settings | happy, rights | test | ✓ |
+
+## Connect this Odoo, and who is signed in (per-person-sign-in.md)
+
+| Flow | Kinds | Proof | Status |
+|---|---|---|---|
+| Our build pairs a new Odoo itself (accept_key) | happy | test `test_pan_apps` | ✓ test, ? api against the platform |
+| Settings, Pantalytics row starts the pairing; approval lands back on the screen it started from | happy, UI | test `test_connect`, `test_connections` | ✓ test, ? pw |
+| The Pantalytics row names the workspace | UI | test (only when Mail Pro's entitlement names it) | ✗ platform sends no `workspace_name` for pan_apps |
+| A restored database (new uuid) is told to connect again | edge, error | test (`wrong_database` refusal) | ✓ test, ? e2e |
+| Sign In from Preferences, tab Pantalytics; pairs first when needed | happy, rights | test `test_person` | ✓ test, ? pw |
+| Sign Out revokes the person key, also when the platform is down | happy, error | test `test_person` | ✓ |
+| A non-administrator reads no key and sees no tab | rights | test `test_person` | ✓ |
+| Calls name the acting administrator, crons name nobody | rights | test `test_person` | ✓ |
+| A partner administrator signs in and is admitted | rights | platform tests only | ? |
+| Disconnect, and the platform revoking the Odoo | happy, error | test `test_pan_apps`, `test_carried` | ✓ |
+| The key and person keys are stored encrypted, a copy cannot use them | rights | none | ✗ stored as plain text (pan-apps-as-base.md item 5) |
+
+## Pantalytics base for other apps (pan-apps-as-base.md)
+
+| Flow | Kinds | Proof | Status |
+|---|---|---|---|
+| One heartbeat a day carries every app's section and keeps each signed answer | happy | test `test_carried` | ✓ test, ? api against the platform |
+| An unsigned, foreign or expired answer is not kept | error, rights | test `test_carried` | ✓ |
+| A section hook that fails does not stop the heartbeat | error | test `test_carried` | ✓ |
+| Mail Pro reads its plan from pan_apps (`entitlement('mail_pro')`) | happy | pw `e2e_mail_pro_activate.sh` | ? not run this night |
+| A database paired through Mail Pro stays paired after the upgrade, no clicks | upgrade | none | ✗ Mail Pro keeps its own key; no key move into pan_apps |
+| Upgrade from the last pan_apps release on a paired database | upgrade | none in CI (fresh install only) | ✗ |
+
+## Add from GitHub (custom-apps.md)
+
+| Flow | Kinds | Proof | Status |
+|---|---|---|---|
+| Add an unlisted app: a public repository, any administrator | happy, UI | test `test_connections` | ✓ test, ? browser |
+| A private repository uses the workspace's GitHub, else says where to connect it | rights, error | test `test_person`, `test_connections` | ✓ |
+| Hidden where the platform does not add repositories | edge | test `test_connections` | ✓ |
+
+## Ideas (multiplayer-apps.md)
+
+| Flow | Kinds | Proof | Status |
+|---|---|---|---|
+| Administrators read ideas, propose one, see close ones first | happy, rights | test `test_ideas` | ✓ test, ? api |
+| One vote a week; a refused vote says why | happy, error | test `test_ideas` | ✓ |
+| A copy reads but never proposes or votes | rights | test `test_ideas` | ✓ |
+| Ideas is visible on every paired Odoo, while the handover calls it not live | UI | none | ? decision for Rutger |
+
+## Settings and switches
+
+| Flow | Kinds | Proof | Status |
+|---|---|---|---|
+| Settings, Pantalytics Apps: connections on top, then Automatic Updates and Anonymous Usage | UI | test `test_connections` | ✓ test, ? browser |
+| Turning Automatic Updates off tells the platform; a refused switch is not saved | happy, error | test `test_pan_apps` | ✓ |
+
+## Baseline 2026-12-16
+
+- Lint: `ruff check .` and `ruff format --check .` (ruff 0.16.9): pass.
+- Version bump against origin/main: unchanged, pass.
+- Suite: `tools/ci_test.sh` on `odoo:19.0`: 0 failed, 0 errors of 295 tests in 2m11s. The two browser tours (`TestStoreSearchTour`) skip: no websocket-client/Chrome on the image, so no browser runs in CI.
+- Not run this pass: `tools/e2e_self_hosted.sh`, `tools/e2e_mail_pro_activate.sh`.
