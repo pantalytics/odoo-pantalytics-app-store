@@ -250,7 +250,7 @@ class ResUsers(models.Model):
                 return "too_soon"
             raise
 
-    def _pan_apps_signed_in_as(self, answer, sync=True):
+    def _pan_apps_signed_in_as(self, answer, sync=True, notice=True):
         """Keep the person key the platform handed this administrator, with
         their name and address, then read the store for them (their
         GitHub). Only for an administrator."""
@@ -272,13 +272,14 @@ class ResUsers(models.Model):
             }
         )
         name = self.sudo().pan_apps_person_name or self.sudo().pan_apps_person_email
-        remember_notice(
-            _("Signed In"),
-            _("Signed in to Pantalytics as %s.", name)
-            if name
-            else _("Signed in to Pantalytics."),
-            "success",
-        )
+        if notice:
+            remember_notice(
+                _("Signed In"),
+                _("Signed in to Pantalytics as %s.", name)
+                if name
+                else _("Signed in to Pantalytics."),
+                "success",
+            )
         if sync:
             self.env["ir.module.module"].with_user(self)._pan_sync_guarded()
         return True

@@ -97,7 +97,30 @@ class TestOneApproval(PanAppsCase):
         with patch.object(link_module.platform, "call", poll):
             self._return()
         self.assertEqual(self.Link.current().status, "active")
-        self.assertNotIn(link_module.NOTICE_KEY, self.session)
+        self.assertEqual(self.session[link_module.NOTICE_KEY]["title"], "Connected")
+
+    def test_the_way_back_says_connected_not_signed_in(self):
+        """The approval also signs its approver in, but Connect was what
+        was pressed: the line says Connected, with the workspace's name
+        once pan_apps' own answer carries it."""
+        self.Link.action_connect()
+        self.platform.answers[POLL] = (
+            200,
+            {"status": "linked", "key": KEY, "person_key": PERSON, "name": "Ann"},
+        )
+        self._return()
+        notice = self.session[link_module.NOTICE_KEY]
+        self.assertEqual(notice["title"], "Connected")
+        self.assertEqual(notice["message"], "This Odoo is connected to Pantalytics.")
+        self.assertEqual(notice["type"], "success")
+        self.assertTrue(self.env.user.sudo().pan_apps_person_key)
+        # With the workspace named in the signed answer.
+        self.Link.current().action_disconnect()
+        self.platform.workspace_name = "Acme BV"
+        self.Link.action_connect()
+        self._return()
+        notice = self.session[link_module.NOTICE_KEY]
+        self.assertEqual(notice["message"], "This Odoo is connected to Acme BV.")
 
     def test_the_way_back_says_when_nothing_is_in_yet(self):
         self.Link.action_connect()

@@ -360,9 +360,24 @@ class PanAppsLink(models.Model):
             # that sync is already theirs.
             person = self.sudo().person_user_id or self.env.user
             if body.get("person_key"):
-                person._pan_apps_signed_in_as(body, sync=False)
+                person._pan_apps_signed_in_as(body, sync=False, notice=False)
             self.sudo().person_user_id = False
+            # What was asked for is the connection: say that, not the
+            # sign-in that came with it. An install the approval started
+            # (`_pan_after_connect`) says its own line instead.
+            remember_notice(
+                _("Connected"), _("This Odoo is connected to Pantalytics."), "success"
+            )
             self.accept_key(body["key"])
+            name = self.workspace_name()
+            if (
+                name
+                and request
+                and request.session.get(NOTICE_KEY, {}).get("title") == _("Connected")
+            ):
+                remember_notice(
+                    _("Connected"), _("This Odoo is connected to %s.", name), "success"
+                )
             return True
         status = body.get("status")
         if status not in FINAL_POLL:
