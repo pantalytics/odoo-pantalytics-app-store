@@ -30,7 +30,9 @@ class PanAppsRepoAdd(models.TransientModel):
     _name = "pan.apps.repo.add"
     _description = "Add an app from GitHub"
 
-    url = fields.Char("GitHub URL", required=True)
+    # Not required here: "Connect GitHub" must work before an address is
+    # typed. _clean_url refuses an empty one when Add is pressed.
+    url = fields.Char("GitHub URL")
     #: "connected" or "not_connected": whether the acting administrator's
     #: own GitHub lets a private repository in, and where they connect it
     #: (link_github.py).
