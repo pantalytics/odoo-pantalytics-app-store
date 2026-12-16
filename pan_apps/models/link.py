@@ -36,6 +36,10 @@ _logger = logging.getLogger(__name__)
 #: (`/pan_apps/pantalytics/return`), so the place lives in the session, set
 #: by `action_connect` and popped once by the return route (`safe_back`).
 CONNECT_BACK_KEY = "pan_apps_pantalytics_back"
+#: One line for the screen the way back lands on (`{title, message,
+#: type}`): set when the approval starts an install (`remember_notice`),
+#: shown once as a notification and popped by `ir.http.session_info`.
+NOTICE_KEY = "pan_apps_notice"
 #: Where the way back lands when nobody said, or what was said is not a path
 #: on this Odoo.
 DEFAULT_BACK = "/odoo/apps"
@@ -54,6 +58,17 @@ def safe_back(back, fallback=DEFAULT_BACK):
     ):
         return back
     return fallback
+
+
+def remember_notice(title, message, kind="info"):
+    """Keep one line for the next screen this browser loads (NOTICE_KEY).
+    Nothing outside a request: a cron has nobody to tell."""
+    if request:
+        request.session[NOTICE_KEY] = {
+            "title": title,
+            "message": message,
+            "type": kind,
+        }
 
 
 def _referer_path():

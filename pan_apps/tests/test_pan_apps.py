@@ -7,6 +7,7 @@ goes through, and signs with a key made here.
 """
 
 import base64
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from odoo.exceptions import UserError
@@ -278,6 +279,44 @@ class TestPanApps(PanAppsCase):
         self.platform.answers[platform.CATALOG_PATH] = (503, {})
         self.Module._cron_sync()
         self.assertFalse(self._record())
+
+    def test_the_catalog_is_read_at_install(self):
+        """Apps shows our cards from its first visit, not after the cron's
+        first run a minute or more later."""
+        from odoo.addons import pan_apps
+
+        with patch.object(
+            pan_apps, "tools", SimpleNamespace(config={"test_enable": False})
+        ):
+            pan_apps.post_init_hook(self.env)
+        self.assertEqual(self._record().pan_store_state, "available")
+        self.assertTrue(self.params.get_str("pan_apps.catalog_read"))
+        # the cron does not read it again within the hour
+        self.Module._cron_sync()
+        self.assertEqual(self.platform.paths(), [platform.CATALOG_PATH])
+
+    def test_a_catalog_that_does_not_answer_at_install_is_left_to_the_cron(self):
+        from odoo.addons import pan_apps
+
+        self.platform.answers[platform.CATALOG_PATH] = (503, {})
+        with patch.object(
+            pan_apps, "tools", SimpleNamespace(config={"test_enable": False})
+        ):
+            pan_apps.post_init_hook(self.env)
+        self.assertFalse(self._record())
+        self.assertFalse(self.params.get_str("pan_apps.catalog_read"))
+        self.platform.answers.pop(platform.CATALOG_PATH)
+        self.Module._cron_sync()
+        self.assertTrue(self._record())
+
+    def test_a_test_run_reads_no_catalog_at_install(self):
+        from odoo.addons import pan_apps
+
+        with patch.object(
+            pan_apps, "tools", SimpleNamespace(config={"test_enable": True})
+        ):
+            pan_apps.post_init_hook(self.env)
+        self.assertEqual(self.platform.calls, [])
 
     def test_install_when_not_connected_connects_then_installs(self):
         # A paid app: a free one installs itself (test_self_install).
