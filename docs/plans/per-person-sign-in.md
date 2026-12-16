@@ -20,7 +20,7 @@ leaves (continuity).
   the person a personal key. A paired instance only adds the person.
 - Settings, Pantalytics Apps keeps Automatic Updates and Anonymous Usage.
   The workspace row and the GitHub row are gone.
-- Add an Unlisted App: a public repository works for any administrator; a
+- Add from GitHub: a public repository works for any administrator; a
   private one uses the GitHub that the signed-in person connected, and
   otherwise says "Connect GitHub in Preferences, tab Pantalytics" with a link.
 - A partner administrator (workspace_links) can sign in and is admitted like

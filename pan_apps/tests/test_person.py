@@ -502,13 +502,11 @@ class TestRepoAddGithub(PersonCase):
             ("ir.actions.act_url", PAGE, "new"),
         )
 
-    def test_the_hint_names_the_company(self):
+    def test_the_hint_says_connect_github_first(self):
         arch = self.env["pan.apps.repo.add"].get_views([(False, "form")])["views"][
             "form"
         ]["arch"]
-        self.assertIn(
-            "A private repository needs your company's GitHub connected.", arch
-        )
+        self.assertIn("For a private repository, connect GitHub first.", arch)
 
     def test_github_not_connected_says_the_platforms_sentence(self):
         self._connect()

@@ -46,7 +46,7 @@
     </record>
 
     <!-- The same Preferences, opened on the tab Pantalytics: "Connect GitHub"
-         in Add an Unlisted App, "Sign In" in Find More Apps. -->
+         in Add from GitHub, "Sign In" in Find More Apps. -->
     <record id="view_users_form_pan_apps" model="ir.ui.view">
         <field name="name">res.users.preferences.form: on the tab Pantalytics</field>
         <field name="model">res.users</field>

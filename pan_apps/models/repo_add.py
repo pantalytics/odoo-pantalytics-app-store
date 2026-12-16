@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Apps > Add an Unlisted App: put a GitHub repository on this Odoo.
+"""Apps > Add from GitHub: put a GitHub repository on this Odoo.
 
 The platform asks the host to add the repository's code on the branch of
 this Odoo's version; Apps then installs its modules as any other
@@ -7,6 +7,10 @@ this Odoo's version; Apps then installs its modules as any other
 for any administrator; a private one uses the company's GitHub, connected
 once for the workspace (Preferences, tab Pantalytics), and the platform
 otherwise refuses it with `github_not_connected` and its own sentence.
+
+Only where the platform lets this Odoo add a repository (`repo_add` in the
+state answer, link_github.py) does Apps show the button; Add refuses
+elsewhere too, with why, for a screen that showed it from before.
 
 The address is checked here first, so a typo costs no call: it is trimmed
 and must be a page on github.com. Every refusal of the platform carries its
@@ -23,26 +27,43 @@ GITHUB_PREFIX = "https://github.com/"
 REPO_REFUSALS = {
     "bad_request": "Pantalytics could not read the request. Check the address and try again.",
 }
+#: Why this Odoo may not add a repository: the state answer's `repo_add`.
+REPO_ADD_OFF = {
+    "not_hosted": "Pantalytics does not host this Odoo, so it cannot add a repository here.",
+    "no_version": "Pantalytics does not know this Odoo's version yet, so it cannot add a repository here.",
+    "staging": "This database is a copy. Add repositories on the production database.",
+}
+REPO_ADD_OFF_OTHER = "Pantalytics cannot add a repository to this Odoo."
 MAX_URL = 500
 
 
 class PanAppsRepoAdd(models.TransientModel):
     _name = "pan.apps.repo.add"
-    _description = "Add an app from GitHub"
+    _description = "Add from GitHub"
 
     # Not required here: "Connect GitHub" must work before an address is
     # typed. _clean_url refuses an empty one when Add is pressed.
-    url = fields.Char("GitHub URL")
+    url = fields.Char("Repository")
     #: "connected" or "not_connected": whether the workspace's GitHub lets
     #: a private repository in, and where it is connected (link_github.py).
     github_state = fields.Char(compute="_compute_github")
     github_url = fields.Char(compute="_compute_github")
+    #: The line under the address when GitHub is connected.
+    github_note = fields.Char(compute="_compute_github")
 
     def _compute_github(self):
-        state, url = self.env["pan.apps.link"].github_state()
+        Link = self.env["pan.apps.link"]
+        state, url = Link.github_state()
+        accounts = ", ".join(Link.github_accounts())
+        note = (
+            _("GitHub connected as %s. Private repositories work too.", accounts)
+            if accounts
+            else _("GitHub connected. Private repositories work too.")
+        )
         for wizard in self:
             wizard.github_state = state or False
             wizard.github_url = url or False
+            wizard.github_note = note if state == "connected" else False
 
     def action_connect_github(self):
         """The admin panel's page where the company connects GitHub,
@@ -73,6 +94,10 @@ class PanAppsRepoAdd(models.TransientModel):
         url = self._clean_url()
         Link = self.env["pan.apps.link"]
         link = Link._store_link()
+        off = Link.repo_add_state()
+        if off not in ("on", "not_connected"):
+            # not_connected: store_call says to connect first.
+            raise UserError(_(REPO_ADD_OFF.get(off, REPO_ADD_OFF_OTHER)))
         answer = link.store_call(
             platform.REPO_ADD_PATH,
             {"repo": url},

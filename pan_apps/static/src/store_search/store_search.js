@@ -228,6 +228,9 @@ export class StoreSearch extends Component {
             failed: {},
             // What a screen reader hears: searching, found, installing...
             announce: "",
+            // Whether the platform lets this Odoo add a repository: Add
+            // from GitHub shows only then (link_github.py, repo_add_on).
+            repoAdd: false,
         });
         this.dialog = useService("dialog");
         this.polls = {};
@@ -241,6 +244,7 @@ export class StoreSearch extends Component {
         // The first search starts at once, without holding up the screen.
         onWillStart(() => {
             this.search();
+            this.askRepoAdd();
         });
         onMounted(() => this.sayInstalled());
         onWillUnmount(() => {
@@ -532,7 +536,20 @@ export class StoreSearch extends Component {
         this.action.doAction(action);
     }
 
-    // Apps > Add an Unlisted App: a repository onto this Odoo. Its apps show
+    // Asked each time the screen opens, so it follows the platform's word.
+    async askRepoAdd() {
+        let on = false;
+        try {
+            on = await this.orm.call("pan.apps.link", "repo_add_on", []);
+        } catch {
+            on = false;
+        }
+        if (!this.gone) {
+            this.state.repoAdd = Boolean(on);
+        }
+    }
+
+    // Apps > Add from GitHub: a repository onto this Odoo. Its apps show
     // in this search once it is added, so search again on the way back.
     addFromGithub() {
         this.action.doAction("pan_apps.action_pan_apps_repo_add", {
