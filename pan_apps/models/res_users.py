@@ -18,6 +18,8 @@ forgets it here.
 
 import logging
 
+from lxml import etree
+
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 from odoo.http import request
@@ -33,6 +35,7 @@ PERSON_BACK_KEY = "pan_apps_person_back"
 MAX_KEY = 128
 MAX_TEXT = 200
 ADMIN = "base.group_system"
+TAB_NAME = 'name="pan_apps"'
 
 
 def _text(value):
@@ -98,6 +101,24 @@ class ResUsers(models.Model):
             raise AccessError(
                 _("Only an administrator signs in, with their own Pantalytics Account.")
             )
+
+    # ---- the tab is an administrator's ---------------------------------------
+
+    # `groups` on the page is not enough: with Employees installed, Odoo 18
+    # and 19 build Preferences as the superuser (hr's get_view), so the page
+    # stays for everyone, while its fields stay unknown to a non-administrator's
+    # browser and the whole form fails to open. Here, in get_views, the
+    # user is still the one who asked, whichever module loads first.
+    @api.model
+    def get_views(self, views, options=None):
+        result = super().get_views(views, options)
+        form = result["views"].get("form")
+        if form and TAB_NAME in form["arch"] and not self.env.user.has_group(ADMIN):
+            arch = etree.fromstring(form["arch"])
+            for page in arch.xpath("//page[@name='pan_apps']"):
+                page.getparent().remove(page)
+            form["arch"] = etree.tostring(arch, encoding="unicode")
+        return result
 
     # ---- the tab's rows -----------------------------------------------------
 
