@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Apps > Add from GitHub: put a GitHub repository on this Odoo.
+"""Apps > Add an unlisted app: put a GitHub repository on this Odoo.
 
 The platform asks the host to add the repository's code on the branch of
 this Odoo's version; Apps then installs its modules as any other
@@ -29,6 +29,25 @@ class PanAppsRepoAdd(models.TransientModel):
     _description = "Add an app from GitHub"
 
     url = fields.Char("GitHub URL", required=True)
+    #: "connected", "not_connected" or empty: whether a private repository
+    #: can be added, and where to connect GitHub (link_github.py).
+    github_state = fields.Char(compute="_compute_github")
+    github_url = fields.Char(compute="_compute_github")
+
+    def _compute_github(self):
+        state, url = self.env["pan.apps.link"].github_state()
+        for wizard in self:
+            wizard.github_state = state or False
+            wizard.github_url = url or False
+
+    def action_connect_github(self):
+        """The admin panel's page where GitHub is connected, in a new tab."""
+        _state, url = self.env["pan.apps.link"].github_state()
+        if not url:
+            raise UserError(
+                _("Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps.")
+            )
+        return {"type": "ir.actions.act_url", "url": url, "target": "new"}
 
     def _clean_url(self):
         url = (self.url or "").strip()
