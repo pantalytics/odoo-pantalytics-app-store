@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Settings' card of connections and Apps > Add an unlisted app.
+"""Settings' card of connections and Apps > Add an Unlisted App.
 
 GitHub: the state answer's `github` and `github_url` are kept by each sync
 and read by Settings; without them there is no GitHub row. Add from
@@ -35,7 +35,7 @@ class TestGithubRow(PanAppsCase):
         self._state(github="not_connected", github_url=PAGE)
         self._connect()
         settings = self._settings()
-        self.assertEqual(settings.pan_apps_github, "Not connected")
+        self.assertEqual(settings.pan_apps_github, "Not Connected")
         self.assertEqual(settings.pan_apps_github_url, PAGE)
         action = settings.action_pan_apps_github()
         self.assertEqual(
@@ -148,7 +148,7 @@ class TestRepoAdd(PanAppsCase):
         self.assertEqual(action["tag"], "display_notification")
         self.assertEqual(
             action["params"]["message"],
-            "Added acme/odoo-addons. Its apps are in Find more apps.",
+            "Added acme/odoo-addons. Its apps are in Find More Apps.",
         )
         self.assertEqual(
             action["params"]["next"], {"type": "ir.actions.act_window_close"}
@@ -235,5 +235,5 @@ class TestAppsButton(PanAppsCase):
         arch = self.env["ir.module.module"].get_views([(False, "kanban")])["views"][
             "kanban"
         ]["arch"]
-        self.assertIn("Add an unlisted app", arch)
+        self.assertIn("Add an Unlisted App", arch)
         self.assertIn('display="always"', arch)
