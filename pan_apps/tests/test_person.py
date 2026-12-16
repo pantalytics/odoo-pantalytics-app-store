@@ -322,7 +322,7 @@ class TestTheKeyStaysWithAdministrators(PersonCase):
             with self.assertRaises(AccessError):
                 user.with_user(self.eve).read(["pan_apps_person_key"])
         self.assertNotIn(
-            "pan_apps_person_key", self.env["res.users"]._self_accessible_fields()[0]
+            "pan_apps_person_key", self.env["res.users"].SELF_READABLE_FIELDS
         )
 
     def test_the_preferences_form_reads_no_key(self):
@@ -340,7 +340,7 @@ class TestTheKeyStaysWithAdministrators(PersonCase):
             name
             for name in eve_fields
             if name in self.env["res.users"]._fields
-            and name in self.env["res.users"]._self_accessible_fields()[0]
+            and name in self.env["res.users"].SELF_READABLE_FIELDS
         ]
         self.eve.with_user(self.eve).read(readable)
         # an administrator's: the tab, and still never the key
