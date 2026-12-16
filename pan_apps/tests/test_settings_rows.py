@@ -29,6 +29,14 @@ class TestSettingsRows(PanAppsCase):
         self.assertFalse(settings.pan_apps_connected)
         self.assertEqual(settings.pan_apps_workspace, "Not Connected")
         self.assertFalse(self.Module._pan_connected())
+        # Every other screen agrees: no search, no Add from GitHub, nothing
+        # asked of the platform with the other database's key.
+        before = len(self.platform.calls)
+        answer = self.Link.search_store("timeline")
+        self.assertTrue(answer["connect"])
+        self.assertFalse(self.Link.repo_add_on())
+        self.assertEqual(self.Link.github_state(), ("not_connected", False))
+        self.assertEqual(len(self.platform.calls), before)
         action = settings.action_pan_apps_connect()
         self.assertEqual(action["type"], "ir.actions.act_url")
 
@@ -42,12 +50,18 @@ class TestSettingsRows(PanAppsCase):
         self.assertIn('invisible="not pan_apps_github_shown"', self._arch())
 
     def test_the_connected_row_disconnects_after_a_confirmation(self):
+        """The row that names the workspace only reports it; Disconnect is a
+        row of its own, in red, behind a confirmation."""
         self._connect()
         arch = self._arch()
         start = arch.index('name="action_pan_apps_disconnect"')
         row = arch[arch.rindex("<a", 0, start) : arch.index(">", start)]
         self.assertIn('confirm-label="Disconnect"', row)
-        self.assertIn("o_pan_apps_workspace", row)
+        self.assertIn("text-danger", row)
+        self.assertNotIn("o_pan_apps_workspace", row)
+        workspace = arch.index("o_pan_apps_workspace")
+        tag = arch[arch.rindex("<", 0, workspace) : arch.index(">", workspace)]
+        self.assertTrue(tag.startswith("<div"), tag)
         action = self._settings().action_pan_apps_disconnect()
         self.assertEqual(action["tag"], "reload")
         self.assertEqual(self.Link.current().status, "not_connected")

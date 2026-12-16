@@ -28,6 +28,7 @@ import json
 import logging
 import os
 import re
+import time
 from urllib.parse import urlsplit
 
 from odoo import _, api, fields, models, release
@@ -54,6 +55,9 @@ DEFAULT_BACK = "/odoo/apps"
 COPY_STAGES = ("staging", "dev")
 #: Context key of a call made for nobody (a cron): no person header.
 NO_PERSON = "pan_apps_no_person"
+#: Context key of the way back from an approval page: a poll answered
+#: `too_soon` waits the platform's floor once and asks again.
+WAIT_ONCE = "pan_apps_wait_once"
 #: Where to connect, for a sentence that sends someone there.
 CONNECT_FIRST = "Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps."
 
@@ -165,7 +169,7 @@ class NoAnswerInTime(Refusal):
 
 
 #: What Find More Apps says on an Odoo that is not connected.
-SEARCH_CONNECT = "Sign in to Pantalytics to search more apps."
+SEARCH_CONNECT = "Connect this Odoo to Pantalytics to search more apps."
 #: What Find More Apps says to someone who is not an administrator.
 SEARCH_ADMIN = "Ask an administrator to add apps."
 #: The panel's page of Odoo instances: install happens there for now.
@@ -192,6 +196,9 @@ class PanAppsLink(models.Model):
     #: Who started the pairing under way: the approval's person key is
     #: theirs (res_users.py).
     person_user_id = fields.Many2one("res.users", readonly=True, copy=False)
+    #: Until when the approval page under way can still be approved, as the
+    #: platform said: Connect pressed again opens that page, not a new one.
+    pairing_expires = fields.Datetime(readonly=True, copy=False)
 
     @api.model
     def current(self):
@@ -239,9 +246,18 @@ class PanAppsLink(models.Model):
 
     @api.model
     def action_connect(self):
-        """Ask the platform for a pairing and open its approval page."""
+        """Ask the platform for a pairing and open its approval page. One
+        under way and not expired: its page again, so there is only ever
+        one page to approve."""
         self._check_admin()
         link = self.current() or self.sudo().create({})
+        if link._pairing_open():
+            self._remember_back()
+            return {
+                "type": "ir.actions.act_url",
+                "url": link.verify_url,
+                "target": "self",
+            }
         start = {
             "db_uuid": self._db_uuid(),
             "odoo_url": self.env["ir.config_parameter"]
@@ -266,10 +282,22 @@ class PanAppsLink(models.Model):
                 "device_token": body["device_token"],
                 "last_error": False,
                 "person_user_id": self.env.uid,
+                "pairing_expires": platform.expires(body),
             }
         )
         self._remember_back()
         return {"type": "ir.actions.act_url", "url": link.verify_url, "target": "self"}
+
+    def _pairing_open(self):
+        """A pairing under way whose page can still be approved."""
+        self.ensure_one()
+        return bool(
+            self.status == "pending"
+            and self.verify_url
+            and self.sudo().device_token
+            and self.pairing_expires
+            and self.pairing_expires > fields.Datetime.now()
+        )
 
     @api.model
     def sees_a_copy(self):
@@ -303,6 +331,13 @@ class PanAppsLink(models.Model):
         if self.status != "pending" or not token:
             return False
         code, body = self._call(platform.LINK_PREFIX + "/poll", {"device_token": token})
+        if body.get("status") == "too_soon" and self.env.context.get(WAIT_ONCE):
+            # The way back from the approval page: asked within the
+            # platform's floor of another look. Wait it out once.
+            time.sleep(platform.POLL_FLOOR_SECONDS)
+            code, body = self._call(
+                platform.LINK_PREFIX + "/poll", {"device_token": token}
+            )
         if body.get("status") == "linked" and body.get("key"):
             # The approver is signed in at once: before the first sync, so
             # that sync is already theirs.
@@ -320,6 +355,7 @@ class PanAppsLink(models.Model):
                 "device_token": False,
                 "user_code": False,
                 "person_user_id": False,
+                "pairing_expires": False,
             }
         )
         return False
@@ -339,6 +375,7 @@ class PanAppsLink(models.Model):
                 "user_code": False,
                 "verify_url": False,
                 "device_token": False,
+                "pairing_expires": False,
                 "valid_until": False,
                 "last_error": False,
             }
@@ -423,7 +460,7 @@ class PanAppsLink(models.Model):
         `person` names a key itself, or is False for no one."""
         self.ensure_one()
         key = self.sudo().key
-        if self.status != "active" or not key:
+        if not self.is_connected() or not key:
             raise UserError(_(CONNECT_FIRST))
         code, answer = self._call(
             path,
@@ -471,7 +508,7 @@ class PanAppsLink(models.Model):
             # Nothing to try again: `final` keeps the screen's Try again off.
             return {"results": [], "message": _(SEARCH_ADMIN), "final": True}
         link = self.current()
-        if not link or link.status != "active":
+        if not link.is_connected():
             return {"results": [], "message": _(SEARCH_CONNECT), "connect": True}
         if self.is_copy():
             return {"results": [], "message": _(REFUSALS["staging"])}

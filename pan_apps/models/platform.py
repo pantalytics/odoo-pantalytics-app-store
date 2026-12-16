@@ -63,6 +63,10 @@ PERSON_SIGN_OUT_PATH = "/api/v1/apps/person/sign_out"
 #: platform, never a refusal.
 PERSON_HEADER = "X-Pantalytics-Person"
 TIMEOUT = 20
+#: The platform's floor between two polls of one pairing or sign-in
+#: (POLL_INTERVAL in odoo-mcp-pro-admin's apps/pairing.py): a poll inside
+#: it is answered `too_soon`.
+POLL_FLOOR_SECONDS = 5
 # The install waits for the host to attach the code: longer than any other
 # call.
 STORE_INSTALL_TIMEOUT = 90
@@ -120,6 +124,23 @@ def public_key():
         return PUBLIC_KEY
     _logger.warning("[Apps] entitlements are checked against %s", ENV_PUBLIC_KEY)
     return override
+
+
+def expires(answer):
+    """A start answer's `expires_at` as a naive UTC datetime, or False when
+    it has none this Odoo can read: then the page is never opened again."""
+    from datetime import datetime, timezone
+
+    value = answer.get("expires_at") if isinstance(answer, dict) else None
+    if not isinstance(value, str):
+        return False
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if moment.tzinfo:
+        moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
+    return moment
 
 
 def call(path, body, key=None, method="POST", timeout=TIMEOUT, person=None):

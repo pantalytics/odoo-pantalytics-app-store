@@ -11,7 +11,7 @@
 from odoo import http
 from odoo.http import request
 
-from ..models.link import CONNECT_BACK_KEY, safe_back
+from ..models.link import CONNECT_BACK_KEY, WAIT_ONCE, remember_notice, safe_back
 from ..models.res_users import person_back
 
 
@@ -21,7 +21,16 @@ class PanAppsReturn(http.Controller):
         if request.env.user.has_group("base.group_system"):
             link = request.env["pan.apps.link"].current()
             if link and link.status == "pending":
-                link.with_user(request.env.user).action_check_approval()
+                link.with_user(request.env.user).with_context(
+                    **{WAIT_ONCE: True}
+                ).action_check_approval()
+            if link and link.status == "pending":
+                # Nothing to land on silently: say what is still to do.
+                remember_notice(
+                    request.env._("Not connected yet"),
+                    request.env._("Press Pantalytics in Settings to finish."),
+                    "warning",
+                )
         back = request.session.pop(CONNECT_BACK_KEY, None)
         return request.redirect(safe_back(back))
 
@@ -29,5 +38,13 @@ class PanAppsReturn(http.Controller):
     def pantalytics_person_return(self, **_kwargs):
         user = request.env.user
         if user.has_group("base.group_system"):
-            user._pan_apps_person_poll()
+            signed_in = user.with_context(**{WAIT_ONCE: True})._pan_apps_person_poll()
+            if not signed_in and user.sudo().pan_apps_person_token:
+                remember_notice(
+                    request.env._("Not signed in yet"),
+                    request.env._(
+                        "Press Sign In under Preferences, tab Pantalytics, to finish."
+                    ),
+                    "warning",
+                )
         return request.redirect(person_back())
