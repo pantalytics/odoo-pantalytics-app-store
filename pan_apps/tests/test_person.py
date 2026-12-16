@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Preferences, tab Pantalytics: each administrator's own Pantalytics
-Account and GitHub.
+Account, and the workspace's GitHub (one for everyone).
 
 Sign In pairs an Odoo that is not paired yet (the approver is signed in by
 the pairing's answer) or adds the person on a paired one (`person/start`,
@@ -108,12 +108,9 @@ class TestSignIn(PersonCase):
         ann = self.ann.sudo()
         self.assertEqual(ann.pan_apps_person_key, PERSON)
         self.assertEqual(ann.pan_apps_person_email, "ann@example.com")
-        # the first sync is already hers: her name and GitHub come back
+        # the first sync is already hers: her name comes back
         self.assertEqual(self.platform.person_of(platform.STATE_PATH), PERSON)
         self.assertEqual(ann.pan_apps_person_name, "Ann at Pantalytics")
-        self.assertEqual(
-            (ann.pan_apps_github, ann.pan_apps_github_url), ("not_connected", PAGE)
-        )
 
     def test_the_approver_is_signed_in_whoever_collects(self):
         self._as(self.ann).action_pan_apps_sign_in()
@@ -184,7 +181,6 @@ class TestSignIn(PersonCase):
             (PERSON, "Ann", False),
         )
         self.assertEqual(self.platform.person_of(platform.STATE_PATH), PERSON)
-        self.assertEqual(ann.pan_apps_github, "connected")
         self.assertEqual(self._as(self.ann).pan_apps_account_status, "Ann")
         self.assertEqual(self._as(self.ann).pan_apps_github_status, "Connected")
         self.assertFalse(self.bob.sudo().pan_apps_person_key)
@@ -220,7 +216,7 @@ class TestSignIn(PersonCase):
 class TestSignOut(PersonCase):
     def test_sign_out_revokes_the_key_and_clears(self):
         self._connect()
-        self._sign_in(self.ann, pan_apps_github="connected", pan_apps_github_url=PAGE)
+        self._sign_in(self.ann)
         action = self._as(self.ann).action_pan_apps_sign_out()
         self.assertEqual(action["tag"], "reload")
         self.assertEqual(self.platform.paths()[-1], platform.PERSON_SIGN_OUT_PATH)
@@ -230,8 +226,6 @@ class TestSignOut(PersonCase):
             "pan_apps_person_key",
             "pan_apps_person_name",
             "pan_apps_person_email",
-            "pan_apps_github",
-            "pan_apps_github_url",
         ):
             self.assertFalse(ann[field], field)
         self.assertFalse(self._as(self.ann).pan_apps_signed_in)
@@ -246,20 +240,18 @@ class TestSignOut(PersonCase):
 
     def test_a_key_the_platform_no_longer_knows_signs_out(self):
         self._connect()
-        self._sign_in(self.ann, pan_apps_github="connected")
+        self._sign_in(self.ann)
         self._state(person=None, github="not_connected")
         self.Module.with_user(self.ann)._pan_sync()
         self.assertFalse(self.ann.sudo().pan_apps_person_key)
 
     def test_an_older_platform_leaves_the_person(self):
         self._connect()
-        self._sign_in(self.ann, pan_apps_github="connected", pan_apps_github_url=PAGE)
+        self._sign_in(self.ann)
         self._state()  # says nothing about people
         self.Module.with_user(self.ann)._pan_sync()
-        ann = self.ann.sudo()
-        self.assertEqual(
-            (ann.pan_apps_person_key, ann.pan_apps_github), (PERSON, "connected")
-        )
+        self.assertEqual(self.ann.sudo().pan_apps_person_name, "Ann Admin")
+        self.assertEqual(self.ann.sudo().pan_apps_person_key, PERSON)
 
 
 @tagged("post_install", "-at_install")
@@ -278,19 +270,20 @@ class TestPersonHeader(PersonCase):
 
     def test_a_cron_names_nobody(self):
         self._connect()
-        self._sign_in(self.ann, pan_apps_github="connected", pan_apps_github_url=PAGE)
+        self._sign_in(self.ann)
         self.Link.current().last_sync = False
         self.platform.calls.clear()
         self.platform.persons.clear()
-        self._state(person=None, github="not_connected")
+        self._state(
+            person=None, github="connected", github_accounts=["acme"], github_url=PAGE
+        )
         self.Module.with_user(self.ann)._cron_sync()
         self.assertIn(platform.STATE_PATH, self.platform.paths())
         self.assertEqual(set(self.platform.persons), {None})
-        # what the platform says for nobody changes nobody
-        ann = self.ann.sudo()
-        self.assertEqual(
-            (ann.pan_apps_person_key, ann.pan_apps_github), (PERSON, "connected")
-        )
+        # what the platform says for nobody changes nobody, but the
+        # workspace's GitHub is the workspace's: a cron keeps it too
+        self.assertEqual(self.ann.sudo().pan_apps_person_key, PERSON)
+        self.assertEqual(self.Link.github_state(), ("connected", PAGE))
         self.Link.with_user(self.ann)._cron_heartbeat()
         self.assertEqual(self.platform.paths()[-1], platform.HEARTBEAT_PATH)
         self.assertIsNone(self.platform.persons[-1])
@@ -388,38 +381,83 @@ class TestTheKeyStaysWithAdministrators(PersonCase):
 
 @tagged("post_install", "-at_install")
 class TestGithubRow(PersonCase):
-    def test_not_signed_in_the_row_signs_in(self):
-        self._connect()
-        action = self._as(self.ann).action_pan_apps_github()
-        self.assertEqual(action["type"], "ir.actions.act_url")
-        self.assertEqual(self.platform.paths()[-1], platform.PERSON_START_PATH)
+    """GitHub is the workspace's: one connection, the company's, whoever
+    asks and whether or not they signed in."""
 
-    def test_signed_in_the_row_opens_the_platforms_page(self):
-        self._connect()
-        self._sign_in(
-            self.ann, pan_apps_github="not_connected", pan_apps_github_url=PAGE
+    def test_the_workspace_github_is_everyones(self):
+        self._state(
+            github="connected", github_accounts=["acme", "acme-labs"], github_url=PAGE
         )
-        action = self._as(self.ann).action_pan_apps_github()
+        self._connect()
+        self._sign_in(self.ann)
+        for user in (self.ann, self.bob):
+            self.assertEqual(
+                self._as(user).pan_apps_github_status, "Connected · acme, acme-labs"
+            )
+        self.assertEqual(self.Link.github_accounts(), ["acme", "acme-labs"])
+
+    def test_not_connected_shows_so(self):
+        self._state(github="not_connected", github_accounts=[], github_url=PAGE)
+        self._connect()
+        self.assertEqual(self._as(self.bob).pan_apps_github_status, "Not Connected")
+        self.assertEqual(self.Link.github_state(), ("not_connected", PAGE))
+
+    def test_connected_without_accounts_says_connected(self):
+        self._state(github="connected", github_url=PAGE)
+        self._connect()
+        self.assertEqual(self._as(self.bob).pan_apps_github_status, "Connected")
+
+    def test_the_row_opens_the_platforms_page(self):
+        self._state(github="not_connected", github_url=PAGE)
+        self._connect()
+        action = self._as(self.bob).action_pan_apps_github()
         self.assertEqual(
             (action["type"], action["url"], action["target"]),
             ("ir.actions.act_url", PAGE, "new"),
         )
 
+    def test_not_paired_the_row_signs_in(self):
+        action = self._as(self.ann).action_pan_apps_github()
+        self.assertEqual(action["type"], "ir.actions.act_url")
+        self.assertEqual(self.Link.current().status, "pending")
+
     def test_a_page_not_known_yet_is_asked_for(self):
         self._connect()
-        self._sign_in(self.ann)
-        self._state(person={"name": "Ann"}, github="not_connected", github_url=PAGE)
+        self._state(github="not_connected", github_url=PAGE)
         action = self._as(self.ann).action_pan_apps_github()
         self.assertEqual(action["url"], PAGE)
 
-    def test_an_answer_that_is_not_an_address_is_no_page(self):
+    def test_odd_answers_are_no_github(self):
+        self._state(
+            github="connected",
+            github_accounts=["acme", "<b>", 7],
+            github_url="javascript:alert(1)",
+        )
         self._connect()
-        self._sign_in(self.ann)
-        self._state(github="connected", github_url="javascript:alert(1)")
-        self.Module.with_user(self.ann)._pan_sync()
-        self.assertFalse(self.ann.sudo().pan_apps_github_url)
+        self.assertEqual(self.Link.github_state(), ("connected", False))
+        self.assertEqual(self.Link.github_accounts(), ["acme"])
         with self.assertRaises(UserError):
             self._as(self.ann).action_pan_apps_github()
+        self._state(github="maybe", github_url=PAGE)
+        self.Module._pan_sync()
+        self.assertEqual(self.Link.github_state(), ("not_connected", False))
+
+    def test_an_older_platform_or_one_we_do_not_host_clears_it(self):
+        self._state(github="connected", github_url=PAGE)
+        self._connect()
+        self._state()
+        self.Module._pan_sync()
+        self.assertEqual(self.Link.github_state(), ("not_connected", False))
+        self._state(github="connected", github_url=PAGE)
+        self.Module._pan_sync()
+        self.platform.answers[platform.STATE_PATH] = (409, {"status": "not_hosted"})
+        self.Module._pan_sync()
+        self.assertEqual(self.Link.github_state(), ("not_connected", False))
+
+    def test_not_connected_to_pantalytics_is_not_connected(self):
+        self.params.set_param("pan_apps.github", "connected")
+        self.params.set_param("pan_apps.github_url", PAGE)
+        self.assertEqual(self.Link.github_state(), ("not_connected", False))
 
 
 @tagged("post_install", "-at_install")
@@ -427,13 +465,15 @@ class TestRepoAddGithub(PersonCase):
     def _wizard(self, user):
         return self.env["pan.apps.repo.add"].with_user(user).create({"url": REPO})
 
-    def test_github_is_the_acting_administrators_own(self):
+    def test_github_is_the_workspaces(self):
+        self._state(github="connected", github_accounts=["acme"], github_url=PAGE)
         self._connect()
-        self._sign_in(self.ann, pan_apps_github="connected", pan_apps_github_url=PAGE)
-        self.assertEqual(self._wizard(self.ann).github_state, "connected")
-        self.assertEqual(self._wizard(self.bob).github_state, "not_connected")
+        self.assertEqual(self._wizard(self.bob).github_state, "connected")
+        self._state(github="not_connected", github_url=PAGE)
+        self.Module._pan_sync()
+        self.assertEqual(self._wizard(self.ann).github_state, "not_connected")
 
-    def test_not_signed_in_connect_github_opens_preferences(self):
+    def test_without_a_page_connect_github_opens_preferences(self):
         self._connect()
         action = self._wizard(self.bob).action_connect_github()
         self.assertEqual(
@@ -452,14 +492,20 @@ class TestRepoAddGithub(PersonCase):
             wizard.action_add()
 
     def test_a_known_page_is_opened_in_a_new_tab(self):
+        self._state(github="not_connected", github_url=PAGE)
         self._connect()
-        self._sign_in(
-            self.ann, pan_apps_github="not_connected", pan_apps_github_url=PAGE
-        )
-        action = self._wizard(self.ann).action_connect_github()
+        action = self._wizard(self.bob).action_connect_github()
         self.assertEqual(
             (action["type"], action["url"], action["target"]),
             ("ir.actions.act_url", PAGE, "new"),
+        )
+
+    def test_the_hint_names_the_company(self):
+        arch = self.env["pan.apps.repo.add"].get_views([(False, "form")])["views"][
+            "form"
+        ]["arch"]
+        self.assertIn(
+            "A private repository needs your company's GitHub connected.", arch
         )
 
     def test_github_not_connected_says_the_platforms_sentence(self):

@@ -112,6 +112,7 @@ class IrModuleModule(models.Model):
             # An Odoo we do not host is connected all the same: its apps
             # come from the public catalog and its host installs them.
             self._pan_read_catalog()
+            link._pan_keep_github(None)
             vals = {"last_sync": fields.Datetime.now()}
             if link.last_error == REFUSALS["not_hosted"]:
                 vals["last_error"] = False
@@ -123,8 +124,9 @@ class IrModuleModule(models.Model):
         params = self.env["ir.config_parameter"].sudo()
         if isinstance(auto, bool):
             params.set_param("pan_apps.auto_update", "on" if auto else "off")
-        # The acting administrator's own account and GitHub (Preferences,
-        # tab Pantalytics), when the call named them.
+        # The workspace's GitHub, and the acting administrator's own
+        # account when the call named them (Preferences, tab Pantalytics).
+        link._pan_keep_github(answer)
         link._pan_keep_person(answer)
         # Whether a provider of ours puts the code here. A platform that
         # does not say keeps the path it had.
