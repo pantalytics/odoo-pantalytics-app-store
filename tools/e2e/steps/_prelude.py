@@ -86,7 +86,10 @@ def run_crons():
     a real cron run."""
     import time
 
-    from odoo.addons.base.models.ir_cron import IrCron as BaseCron
+    from odoo.addons.base.models import ir_cron as ir_cron_module
+
+    # IrCron on 19 and later, ir_cron on 18; both take the database's name.
+    BaseCron = getattr(ir_cron_module, "IrCron", None) or ir_cron_module.ir_cron
 
     data = env["ir.model.data"].sudo()
     ids = data.search([("module", "=", "pan_apps"), ("model", "=", "ir.cron")]).mapped(
