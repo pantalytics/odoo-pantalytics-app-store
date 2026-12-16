@@ -5,6 +5,8 @@ import { registry } from "@web/core/registry";
 registry.category("web_tour.tours").add("pan_apps_store_search", {
     steps: () => [
         { trigger: ".o_pan_store_search input.o_pan_store_query" },
+        // Odoo drops a slot it does not know without an error.
+        { trigger: ".o_control_panel button.o_pan_store_add_github" },
         { trigger: ".o_pan_store_result:contains(Mail Pro) .o_pan_store_installed" },
         { trigger: "input.o_pan_store_query", run: "edit queue" },
         { trigger: ".o_pan_store_result:contains(Job Queue):contains(OCA)" },
