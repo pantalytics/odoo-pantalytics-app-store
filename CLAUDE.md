@@ -15,6 +15,10 @@ Release route as in our other app repos (vault `💻 Product/Infra/Release route
 - `18.0`, `19.0` and `20.0` are **production**, one per Odoo version. `19.0` is
   updated only by promoting `main`; `18.0` and `20.0` carry the port of the same
   change to that version. Never commit to a version branch directly.
+- **18, 19 and 20 are released together, on the same `x.y.z`.** After a change
+  is on `main`: port it, merge the ports to `18.0` and `20.0`, then promote
+  `main` to `19.0` last. CI on that last PR fails while one of them is behind
+  (`tools/ci_series_level.sh`).
 - CI picks the Odoo image from the manifest's `version`, so the same
   `tools/ci_test.sh` tests every branch on its own Odoo.
 
@@ -23,6 +27,7 @@ Release route as in our other app repos (vault `💻 Product/Infra/Release route
 ```bash
 tools/ci_test.sh                                  # the module's tests in a real Odoo (odoo:<manifest series>)
 BASE_REF=origin/main tools/ci_version_bump.sh     # version bump on a change
+tools/ci_series_level.sh                          # 18.0 and 20.0 carry this version
 pipx run ruff check . && pipx run ruff format --check .   # or any ruff
 ```
 
@@ -32,6 +37,11 @@ Behind a registry rate limit, point the images elsewhere:
 The ports to Odoo 18 and 20 are branches of their own (README, Branches):
 the same script runs there and picks `odoo:18.0` or `odoo:20.0` from the
 manifest.
+
+The official image has no Chrome, so in CI the browser tours skip. Run a port
+once on an image with Chrome (`ODOO_IMAGE=`) and run
+`tools/e2e_mail_pro_activate.sh`: a renamed slot, icon or import on another
+Odoo shows only there.
 
 ## Upgrades run next to live crons
 
