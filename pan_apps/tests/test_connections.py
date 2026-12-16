@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Settings' card and Apps > Add an Unlisted App.
+"""Settings' card and Apps > Add from GitHub.
 
 Settings keeps Automatic Updates and Anonymous Usage; GitHub is each
 administrator's own (test_person). Add from GitHub: the address is checked
@@ -10,10 +10,11 @@ test_pan_apps.
 
 from odoo.exceptions import UserError
 from odoo.tests import tagged
+from odoo.tools import file_open
 
 from ..models import platform
 from ..models.link import REFUSALS
-from ..models.repo_add import REPO_REFUSALS
+from ..models.repo_add import REPO_ADD_OFF, REPO_ADD_OFF_OTHER, REPO_REFUSALS
 from .test_pan_apps import KEY, PanAppsCase
 
 REPO = "https://github.com/acme/odoo-addons"
@@ -155,9 +156,174 @@ class TestRepoAdd(PanAppsCase):
 
 @tagged("post_install", "-at_install")
 class TestAppsButton(PanAppsCase):
-    def test_apps_always_shows_add_an_unlisted_app(self):
-        arch = self.env["ir.module.module"].get_views([(False, "kanban")])["views"][
-            "kanban"
-        ]["arch"]
-        self.assertIn("Add an Unlisted App", arch)
+    """Add from GitHub shows where the platform lets this Odoo add a
+    repository (`repo_add` in the state answer): "on", or not said at all
+    by an older platform."""
+
+    def _state(self, **keys):
+        self.platform.answers[platform.STATE_PATH] = (
+            200,
+            {"apps": self.platform.apps, "hosted": True, **keys},
+        )
+
+    def _kanban(self):
+        return self.Module.get_views([(False, "kanban")])["views"]["kanban"]["arch"]
+
+    def test_apps_shows_add_from_github_when_on(self):
+        self._state(repo_add="on")
+        self._connect()
+        self.assertEqual(self.Link.repo_add_state(), "on")
+        self.assertTrue(self.Link.repo_add_on())
+        arch = self._kanban()
+        self.assertIn("Add from GitHub", arch)
+        self.assertIn("o_pan_apps_add_github", arch)
         self.assertIn('display="always"', arch)
+        self.assertNotIn("Unlisted", arch)
+
+    def test_an_older_platform_that_does_not_say_keeps_it_on(self):
+        self._state()
+        self._connect()
+        self.assertFalse(self.params.get_str("pan_apps.repo_add"))
+        self.assertEqual(self.Link.repo_add_state(), "on")
+        self.assertIn("o_pan_apps_add_github", self._kanban())
+
+    def test_an_off_code_hides_it_and_on_brings_it_back(self):
+        self._connect()
+        for code in ("not_hosted", "no_version", "staging"):
+            self._state(repo_add=code, github_url="")
+            self.Module._pan_sync()
+            self.assertEqual(self.Link.repo_add_state(), code)
+            self.assertFalse(self.Link.repo_add_on())
+            arch = self._kanban()
+            self.assertNotIn("o_pan_apps_add_github", arch, code)
+            self.assertNotIn("Add from GitHub", arch, code)
+        # the state is part of the view cache's key: no stale arch
+        self._state(repo_add="on")
+        self.Module._pan_sync()
+        self.assertIn("o_pan_apps_add_github", self._kanban())
+        # and a platform that stops saying leaves it on
+        self._state()
+        self.Module._pan_sync()
+        self.assertIn("o_pan_apps_add_github", self._kanban())
+
+    def test_a_code_this_odoo_cannot_read_is_off(self):
+        self._connect()
+        for value in (None, False, 7, "", "<b>", "Maybe Later"):
+            self._state(repo_add=value)
+            self.Module._pan_sync()
+            self.assertFalse(self.Link.repo_add_on(), repr(value))
+            self.assertNotIn("o_pan_apps_add_github", self._kanban(), repr(value))
+        self._state(repo_add="new_reason")
+        self.Module._pan_sync()
+        self.assertEqual(self.Link.repo_add_state(), "new_reason")
+
+    def test_an_odoo_we_do_not_host_hides_it(self):
+        self.platform.answers[platform.STATE_PATH] = (409, {"status": "not_hosted"})
+        self._connect()
+        self.assertEqual(self.Link.repo_add_state(), "not_hosted")
+        self.assertNotIn("o_pan_apps_add_github", self._kanban())
+
+    def test_not_connected_to_pantalytics_hides_it(self):
+        self.params.set_str("pan_apps.repo_add", "on")
+        self.assertEqual(self.Link.repo_add_state(), "not_connected")
+        self.assertFalse(self.Link.repo_add_on())
+        self.assertNotIn("o_pan_apps_add_github", self._kanban())
+
+    def test_only_an_administrator_is_told_it_is_on(self):
+        self._state(repo_add="on")
+        self._connect()
+        user = (
+            self.env["res.users"]
+            .with_context(no_reset_password=True)
+            .create(
+                {
+                    "name": "Eve Employee",
+                    "login": "eve.repo@example.com",
+                    "group_ids": [(6, 0, [self.env.ref("base.group_user").id])],
+                }
+            )
+        )
+        self.assertFalse(self.Link.with_user(user).repo_add_on())
+        self.assertTrue(self.Link.repo_add_on())
+
+    def test_add_refuses_when_off_and_asks_nothing(self):
+        self._connect()
+        for code, said in (
+            ("not_hosted", REPO_ADD_OFF["not_hosted"]),
+            ("no_version", REPO_ADD_OFF["no_version"]),
+            ("staging", REPO_ADD_OFF["staging"]),
+            ("new_reason", REPO_ADD_OFF_OTHER),
+        ):
+            self._state(repo_add=code)
+            self.Module._pan_sync()
+            self.platform.calls.clear()
+            with self.assertRaises(UserError) as caught:
+                self.env["pan.apps.repo.add"].create({"url": REPO}).action_add()
+            self.assertEqual(str(caught.exception.args[0]), said, code)
+            self.assertNotIn(platform.REPO_ADD_PATH, self.platform.paths())
+
+    def test_add_works_when_on(self):
+        self._state(repo_add="on")
+        self._connect()
+        self.platform.answers[platform.REPO_ADD_PATH] = (
+            200,
+            {"ok": True, "repo": REPO, "modules": [], "started": True},
+        )
+        action = self.env["pan.apps.repo.add"].create({"url": REPO}).action_add()
+        self.assertEqual(action["params"]["type"], "success")
+
+    def test_find_more_apps_asks_whether_it_is_on(self):
+        with file_open("pan_apps/static/src/store_search/store_search.xml") as xml:
+            template = xml.read()
+        self.assertIn('t-if="this.state.repoAdd"', template)
+        self.assertIn(">Add from GitHub</button>", template)
+        with file_open("pan_apps/static/src/store_search/store_search.js") as js:
+            self.assertIn('"repo_add_on"', js.read())
+
+
+@tagged("post_install", "-at_install")
+class TestRepoAddWizard(PanAppsCase):
+    def _form(self):
+        return self.env["pan.apps.repo.add"].get_views([(False, "form")])["views"][
+            "form"
+        ]["arch"]
+
+    def test_the_wizard_says_add_from_github(self):
+        arch = self._form()
+        self.assertIn('string="Add from GitHub"', arch)
+        self.assertIn('placeholder="https://github.com/..."', arch)
+        self.assertIn("For a private repository, connect GitHub first.", arch)
+        self.assertIn('string="Connect GitHub"', arch)
+        footer = arch[arch.index("<footer") :]
+        # Odoo 20 names the dialog's cancel button "Discard".
+        self.assertLess(footer.index('string="Add"'), footer.index('string="Discard"'))
+        self.assertNotIn("Cancel", footer)
+        self.assertEqual(
+            self.env["pan.apps.repo.add"]._fields["url"].string, "Repository"
+        )
+        action = self.env.ref("pan_apps.action_pan_apps_repo_add")
+        self.assertEqual(action.name, "Add from GitHub")
+
+    def test_connected_names_the_accounts(self):
+        self.platform.answers[platform.STATE_PATH] = (
+            200,
+            {
+                "apps": self.platform.apps,
+                "hosted": True,
+                "github": "connected",
+                "github_accounts": ["acme", "acme-labs"],
+                "github_url": "https://mcp.example.com/admin/github",
+            },
+        )
+        self._connect()
+        wizard = self.env["pan.apps.repo.add"].create({})
+        self.assertEqual(
+            wizard.github_note,
+            "GitHub connected as acme, acme-labs. Private repositories work too.",
+        )
+
+    def test_not_connected_has_no_connected_line(self):
+        self._connect()
+        wizard = self.env["pan.apps.repo.add"].create({})
+        self.assertEqual(wizard.github_state, "not_connected")
+        self.assertFalse(wizard.github_note)

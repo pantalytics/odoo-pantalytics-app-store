@@ -12,11 +12,15 @@ The platform's answer to the store's state (`/api/v1/apps/state`) carries:
   company's GitHub, connected once for everyone, whoever asks.
 - `github_accounts`: the GitHub accounts or organisations connected.
 - `github_url`: the page of the admin panel where GitHub is connected,
-  absolute.
+  absolute; "" when `repo_add` is not "on".
+- `repo_add`: "on" when this Odoo may add a repository (Apps > Add from
+  GitHub), else why not: `not_hosted`, `no_version`, `staging`.
 
 GitHub is kept per database in `ir.config_parameter` by every sync, a
 cron's included. An answer without it (an older platform, an Odoo
-Pantalytics does not host) clears it.
+Pantalytics does not host) clears it. An answer without `repo_add` (an
+older platform) leaves adding on, as before the platform said; a state the
+platform refuses with `not_hosted` turns it off.
 """
 
 from odoo import api, models
@@ -27,11 +31,31 @@ GITHUB_URL_PARAM = "pan_apps.github_url"
 #: The connected accounts, comma separated.
 GITHUB_ACCOUNTS_PARAM = "pan_apps.github_accounts"
 MAX_ACCOUNTS = 10
+#: "on", an off code, or unset when the platform never said.
+REPO_ADD_PARAM = "pan_apps.repo_add"
+REPO_ADD_ON = "on"
+#: What an off code the platform sends may look like; anything else is
+#: still off, kept as "off".
+MAX_CODE = 40
 
 
 def _web(url):
     url = url.strip() if isinstance(url, str) else ""
     return url if url.startswith(("https://", "http://")) else False
+
+
+def _repo_add_code(value):
+    """The kept value: "on", the platform's off code, or "off" for one
+    this Odoo cannot read."""
+    if value == REPO_ADD_ON:
+        return REPO_ADD_ON
+    if (
+        isinstance(value, str)
+        and 0 < len(value) <= MAX_CODE
+        and all(char.islower() or char == "_" for char in value)
+    ):
+        return value
+    return "off"
 
 
 def _accounts(value):
@@ -93,6 +117,38 @@ class PanAppsLinkGithub(models.Model):
         params.set_str(GITHUB_PARAM, state)
         params.set_str(GITHUB_URL_PARAM, url)
         params.set_str(GITHUB_ACCOUNTS_PARAM, ",".join(accounts) or False)
+
+    @api.model
+    def _pan_keep_repo_add(self, answer):
+        """Keep the state answer's `repo_add`. An answer without the key (an
+        older platform) unsets it: adding stays on, as it was before the
+        platform said."""
+        answer = answer if isinstance(answer, dict) else {}
+        params = self.env["ir.config_parameter"].sudo()
+        if "repo_add" not in answer:
+            params.set_str(REPO_ADD_PARAM, False)
+            return
+        params.set_str(REPO_ADD_PARAM, _repo_add_code(answer["repo_add"]))
+
+    @api.model
+    def repo_add_state(self):
+        """Whether this Odoo may add a repository from GitHub: "on", else why
+        not: "not_connected" (not connected to Pantalytics, as
+        github_state), or the platform's off code. A platform that never
+        said (no `repo_add` in its answer) leaves it on."""
+        link = self.current()
+        if not link or link.status != "active":
+            return "not_connected"
+        value = self.env["ir.config_parameter"].sudo().get_str(REPO_ADD_PARAM)
+        return _repo_add_code(value) if value else REPO_ADD_ON
+
+    @api.model
+    def repo_add_on(self):
+        """Whether Apps shows Add from GitHub: an administrator, on an Odoo
+        that may add a repository. The screens ask; nothing is refused."""
+        if not self.env.su and not self.env.user.has_group("base.group_system"):
+            return False
+        return self.repo_add_state() == REPO_ADD_ON
 
     @api.model
     def github_state(self):
