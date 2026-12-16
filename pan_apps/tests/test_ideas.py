@@ -50,6 +50,8 @@ class IdeasPlatform(FakePlatform):
         if path == platform.IDEAS_LIST_PATH:
             return 200, {"ideas": self.ideas, "voted_this_week_for": self.voted}
         if path == platform.IDEAS_VOTE_PATH:
+            if self.voted is not None:
+                return 409, {"status": "voted_this_week"}
             self.voted = body["idea_id"]
             return 200, {"voted": True, "idea": {"idea_id": body["idea_id"]}}
         if path == platform.IDEAS_PROPOSE_PATH:
@@ -58,7 +60,12 @@ class IdeasPlatform(FakePlatform):
             keys = {a["key"] for a in self.apps} | {"new_app", "odoo_community"}
             if body.get("about") not in keys:
                 return 422, {"status": "about"}
-            close = [i for i in self.ideas if "payslip" in body["title"].lower()]
+            title = body["title"].strip().casefold()
+            close = [
+                i
+                for i in self.ideas
+                if "payslip" in title or i["title"].strip().casefold() == title
+            ]
             if close and not body["even_if_similar"]:
                 return 200, {"proposed": False, "idea": None, "similar": close}
             new = _idea(
@@ -120,10 +127,34 @@ class TestIdeas(TransactionCase):
         self.Idea.action_open()
         self.assertFalse(self.Idea.search([]))
 
-    def test_not_connected_asks_to_connect(self):
+    def test_not_connected_opens_the_list_that_says_to_connect(self):
         self.env["pan.apps.link"].current().action_disconnect()
+        calls = len(self.platform.calls)
+        action = self.Idea.action_open()
+        self.assertEqual(action["res_model"], "pan.apps.idea")
+        self.assertIn("Connect this Odoo", action["help"])
+        self.assertEqual(len(self.platform.calls), calls)
         with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
+            self.Idea.action_propose()
+
+    def test_no_answer_still_opens_the_list_it_has(self):
+        self.Idea.action_open()
+        self.platform.answers[platform.IDEAS_LIST_PATH] = (502, {})
+        action = self.Idea.action_open()
+        self.assertEqual(action["tag"], "display_notification")
+        self.assertEqual(action["params"]["type"], "warning")
+        self.assertEqual(action["params"]["next"]["res_model"], "pan.apps.idea")
+        self.assertEqual(self.Idea.search([]).mapped("idea_id"), [1])
+
+    def test_reading_the_same_list_again_writes_nothing(self):
+        self.Idea.action_open()
+        Model = type(self.Idea)
+        with patch.object(Model, "write", autospec=True) as write:
             self.Idea.action_open()
+        write.assert_not_called()
+        self.platform.ideas[0]["votes"] = 3
+        self.Idea.action_open()
+        self.assertEqual(self.Idea.search([]).votes, 3)
 
     def test_the_menu_is_for_administrators(self):
         menu = self.env.ref("pan_apps.menu_pan_apps_ideas")
@@ -143,6 +174,20 @@ class TestIdeas(TransactionCase):
         self.assertEqual(self._last()[1], platform.IDEAS_LIST_PATH)
         self.assertTrue(idea.voted_for)
         self.assertEqual(action["params"]["type"], "success")
+
+    def test_a_vote_odoo_sends_again_reads_as_counted(self):
+        """Odoo replays a request that met another tab's write: the vote of
+        the first try counted, so the second must not say it was refused."""
+        self.Idea.action_open()
+        idea = self.Idea.search([("idea_id", "=", 1)])
+        idea.action_vote()
+        action = idea.action_vote()
+        self.assertEqual(action["params"]["type"], "success")
+        self.platform.ideas.append(_idea(2, "Helpdesk merge"))
+        self.Idea.action_open()
+        other = self.Idea.search([("idea_id", "=", 2)])
+        with self.assertRaisesRegex(UserError, "already voted this week"):
+            other.action_vote()
 
     def test_a_refused_vote_shows_the_sentence(self):
         self.Idea.action_open()
@@ -198,6 +243,20 @@ class TestIdeas(TransactionCase):
         self.assertTrue(self._last_propose()["even_if_similar"])
         self.assertEqual(len(self.platform.ideas), 2)
         self.assertEqual(self.Idea.browse(action["res_id"]).idea_id, 2)
+
+    def test_a_proposal_odoo_sends_again_opens_the_idea_it_made(self):
+        self.Idea.action_open()
+        values = {
+            "about": "new_app",
+            "title": "Dutch payroll export",
+            "problem": "For the accountant.",
+        }
+        Propose = self.env["pan.apps.idea.propose"]
+        first = Propose.create(values).action_propose()
+        again = Propose.create(values).action_propose()
+        self.assertEqual(again["res_model"], "pan.apps.idea")
+        self.assertEqual(again["res_id"], first["res_id"])
+        self.assertEqual(len(self.platform.ideas), 2)
 
     def _last_propose(self):
         return [

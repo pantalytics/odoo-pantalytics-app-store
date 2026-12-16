@@ -64,9 +64,27 @@ class PanAppsIdeaPropose(models.TransientModel):
                 "even_if_similar": even_if_similar,
             },
         )
-        Idea._pan_sync()
+        Idea._pan_sync_quietly()
+        new_id = (answer.get("idea") or {}).get("idea_id")
+        if not answer.get("proposed"):
+            # Odoo replays a request that met another tab's write: the first
+            # try made the idea, and the second finds it as the only similar
+            # one, this workspace's own, under the same title.
+            similar = answer.get("similar") or []
+            own = similar and Idea.search(
+                [("idea_id", "=", similar[0].get("idea_id"))], limit=1
+            )
+            if (
+                len(similar) == 1
+                and own
+                and own.proposed_here
+                and own.state == "proposed"
+                and (own.title or "").strip().casefold()
+                == (self.title or "").strip().casefold()
+            ):
+                new_id = own.idea_id
+                answer = {"proposed": True}
         if answer.get("proposed"):
-            new_id = (answer.get("idea") or {}).get("idea_id")
             idea = Idea.search([("idea_id", "=", new_id)], limit=1)
             if not idea:
                 raise UserError(_("The idea was sent. Open Ideas again to see it."))
