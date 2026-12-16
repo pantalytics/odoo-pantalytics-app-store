@@ -11,7 +11,7 @@ knows any other, and its record is the one the install wrote.
 
 `pan_store_state` is what the platform says: installing while the server is
 at work, failed with `pan_store_error` when the install did not land (the
-server leaves nothing half installed). With Automatic updates off an
+server leaves nothing half installed). With Automatic Updates off an
 installed app with a newer version shows Update.
 
 The store is read again every minute while something installs, else once an
@@ -295,7 +295,7 @@ class IrModuleModule(models.Model):
         """Read the store (every minute while something installs, else once
         an hour), then do this Odoo's own work on our apps' code (see
         `_pan_self_work`): what is queued and catching up with another
-        database at once, Automatic updates after each hourly read."""
+        database at once, Automatic Updates after each hourly read."""
         link = self._pan_connected()
         busy = self.sudo().search_count(
             ["|", ("pan_store_state", "=", "installing"), ("pan_updating", "=", True)]
@@ -441,7 +441,7 @@ class IrModuleModule(models.Model):
             remember_notice(params["title"], params.get("message") or "")
 
     def action_pan_update(self):
-        """Update with Automatic updates off: the server pulls the app's
+        """Update with Automatic Updates off: the server pulls the app's
         newest version, takes a backup and upgrades the module. On an Odoo
         that installs our apps itself, the cron does it (`_pan_self_update`)."""
         self._pan_refuse_on_copy()

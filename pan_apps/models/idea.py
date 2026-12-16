@@ -65,7 +65,7 @@ class PanAppsIdea(models.Model):
     spec = fields.Text("What will be built", readonly=True)
     decline_reason = fields.Text("Why not", readonly=True)
     proposed_at = fields.Date(readonly=True)
-    proposed_here = fields.Boolean("Proposed by your workspace", readonly=True)
+    proposed_here = fields.Boolean("Proposed by Your Workspace", readonly=True)
     voted_for = fields.Boolean("Your vote this week", readonly=True)
     can_vote = fields.Boolean(compute="_compute_can_vote")
 
@@ -170,7 +170,7 @@ class PanAppsIdea(models.Model):
         self._pan_link()
         return {
             "type": "ir.actions.act_window",
-            "name": _("Propose an idea"),
+            "name": _("Propose an Idea"),
             "res_model": "pan.apps.idea.propose",
             "view_mode": "form",
             "target": "new",

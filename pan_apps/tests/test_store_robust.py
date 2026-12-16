@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Install from Find more apps when things go wrong: no answer, a slow
+"""Install from Find More Apps when things go wrong: no answer, a slow
 host, a page reloaded while the host installs, a refusal that needs a
 fresh plan, and every answer of the platform's contract
 (pan_apps_store_contract.json, written by the platform's own tests).
