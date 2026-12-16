@@ -27,6 +27,11 @@
             <xpath expr="//t[@t-name='menu']/a[@target='_blank']" position="attributes">
                 <attribute name="groups">base.group_no_one</attribute>
             </xpath>
+            <!-- Odoo's card says Installed with a variable it sets only in
+                 the dropdown's template, so no card ever says it. -->
+            <xpath expr="//t[@t-name='card']/*[1]" position="before">
+                <t t-set="installed" t-value="record.state.raw_value == 'installed'"/>
+            </xpath>
             <xpath expr="//main/p" position="after">
                 <p t-if="record.pan_card_line.raw_value" class="text-muted small my-0 pan_card_line">
                     <field name="pan_card_line"/>

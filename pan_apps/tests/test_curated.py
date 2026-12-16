@@ -113,3 +113,13 @@ class TestCuratedApps(TransactionCase):
         self.assertEqual(filters.get("pantalytics"), "Pantalytics Apps")
         self.assertIn("official", filters)
         self.assertIn("industries", filters)
+
+    def test_an_installed_card_says_installed(self):
+        """Odoo's card shows Installed under a variable only its dropdown
+        sets; ours sets it in the card too."""
+        arch = self.env["ir.module.module"].get_view(view_type="kanban")["arch"]
+        tree = etree.fromstring(arch)
+        card = tree.xpath("//t[@t-name='card']")[0]
+        first = card[0]
+        self.assertEqual(first.get("t-set"), "installed")
+        self.assertTrue(card.xpath(".//*[@t-if='installed']"))

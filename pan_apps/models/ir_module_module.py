@@ -41,7 +41,7 @@ from odoo.modules.module import get_module_path
 
 from . import platform
 from .ir_module_module_self import CONNECT_MESSAGE
-from .link import REFUSALS
+from .link import REFUSALS, remember_notice
 
 _logger = logging.getLogger(__name__)
 
@@ -139,12 +139,14 @@ class IrModuleModule(models.Model):
         link.sudo().write({"last_sync": fields.Datetime.now()})
 
     @api.model
-    def _pan_read_catalog(self):
+    def _pan_read_catalog(self, timeout=platform.TIMEOUT):
         """Our apps for an Odoo that is not connected: the platform's public
         catalog. Every app is available there; one whose module is installed
         here says so."""
         try:
-            code, answer = platform.call(platform.CATALOG_PATH, None, method="GET")
+            code, answer = platform.call(
+                platform.CATALOG_PATH, None, method="GET", timeout=timeout
+            )
         except platform.PlatformError as error:
             raise UserError(str(error)) from error
         if code != 200:
@@ -272,13 +274,13 @@ class IrModuleModule(models.Model):
             link.sudo().write({"last_error": str(error)[:250]})
 
     @api.model
-    def _pan_catalog_guarded(self):
+    def _pan_catalog_guarded(self, timeout=platform.TIMEOUT):
         """_pan_read_catalog for the cron: a failure is logged, and the next
         try is an hour later, like a success."""
         params = self.env["ir.config_parameter"].sudo()
         try:
             with self.env.cr.savepoint():
-                self._pan_read_catalog()
+                self._pan_read_catalog(timeout=timeout)
         except Exception as error:  # noqa: BLE001 - logged, never raised
             _logger.warning("[Apps] reading the catalog failed: %s", error)
         params.set_param(
@@ -344,7 +346,7 @@ class IrModuleModule(models.Model):
             raise UserError(_(CONNECT_MESSAGE))
         if path == "self":
             self.ensure_one()
-            self._pan_refuse_on_odoo_sh()
+            self._pan_refuse_here()
             if not self.pan_paid or self._pan_connected():
                 # The cron installs it.
                 self._pan_queue("install")
@@ -417,12 +419,23 @@ class IrModuleModule(models.Model):
             return
         try:
             with self.env.cr.savepoint():
-                module._pan_install()
+                action = module._pan_install()
         except Exception as error:  # noqa: BLE001 - recorded, never raised
             _logger.warning("[Apps] install after connecting failed: %s", error)
             link = self._pan_connected()
             if link:
                 link.sudo().write({"last_error": str(error)[:250]})
+            remember_notice(
+                _("%s did not start", module.shortdesc or module.name),
+                str(error)[:250],
+                "danger",
+            )
+            return
+        # The approval ends in a redirect, which shows no notification: the
+        # screen it lands on says it once (`ir.http.session_info`).
+        params = (action or {}).get("params") or {}
+        if params.get("title"):
+            remember_notice(params["title"], params.get("message") or "")
 
     def action_pan_update(self):
         """Update with Automatic updates off: the server pulls the app's
@@ -435,7 +448,7 @@ class IrModuleModule(models.Model):
         ours = self.filtered("pan_store_key")
         if path == "self":
             for module in ours:
-                module._pan_refuse_on_odoo_sh()
+                module._pan_refuse_here()
             ours._pan_queue("update")
             return {"type": "ir.actions.client", "tag": "reload"}
         ours._pan_update_hosted()
