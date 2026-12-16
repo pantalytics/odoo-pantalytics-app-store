@@ -520,8 +520,11 @@ export class StoreSearch extends Component {
         this.polls[module] = setTimeout(poll, POLL_MS);
     }
 
-    openSettings() {
-        this.action.doAction("base_setup.action_general_configuration");
+    // Not connected: Sign In under Preferences, tab Pantalytics, pairs
+    // this Odoo (res_users.py).
+    async openPreferences() {
+        const action = await this.orm.call("res.users", "action_pan_apps_preferences", []);
+        this.action.doAction(action);
     }
 
     // Apps > Add an Unlisted App: a repository onto this Odoo. Its apps show

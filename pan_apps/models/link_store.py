@@ -30,7 +30,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from . import platform
-from .link import REFUSALS, NoAnswerInTime, StoreRefused
+from .link import CONNECT_FIRST, REFUSALS, NoAnswerInTime, StoreRefused
 
 #: An Odoo module name, as the platform checks it too.
 MODULE_NAME = re.compile(r"^[a-z0-9_]{1,64}$", re.IGNORECASE)
@@ -155,9 +155,7 @@ class PanAppsLinkStore(models.Model):
             raise UserError(_(REFUSALS["staging"]))
         link = self.current()
         if not link:
-            raise UserError(
-                _("Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps.")
-            )
+            raise UserError(_(CONNECT_FIRST))
         return link
 
     @api.model
