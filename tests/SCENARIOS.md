@@ -31,15 +31,15 @@ last section.
 | Flow | Kinds | Proof | Status |
 |---|---|---|---|
 | Find More Apps lists Pantalytics, Reviewed, OCA and Unreviewed apps for this version, installed ones marked | happy, UI | test `test_store_search`; tour skips in CI | ✓ test, ? browser |
-| Not connected, Find More Apps says "Sign in to Pantalytics to search more apps." with Sign In, and asks nothing; a non-administrator reads "Ask an administrator to add apps." with no Try again | edge, rights | test `test_store_search` | ✓ test (19.0.1.16.0), ? browser |
+| Not connected, Find More Apps says "Sign in to Pantalytics to search more apps." with Sign In, and asks nothing; a non-administrator reads "Ask an administrator to add apps." with no Try again | edge, rights | test `test_store_search` | ✓ test (19.0.1.16.0), ✓ pw (not connected: message and Sign In, no Try again), ✓ api (a non-administrator gets the sentence with `final`) |
 | An app page shows rating (from 5), installs, size, screenshots, What's New | happy, UI | test `test_listing` | ✓ test, ? browser |
 | Our app page shows price, plan, usage and Manage plan (administrators) | happy, rights | test `test_listing` | ✓ test, ? platform sends `listing` |
-| Install on an Odoo we host shows what the app takes, installs it, row says Installing after a reload | happy, UI | test `test_store_robust`, contract file shared with the platform | ✓ test, ? api (no host locally; on an Odoo we do not host, plan and install refuse with a sentence) |
+| Install on an Odoo we host shows what the app takes, installs it, row says Installing after a reload | happy, UI | test `test_store_robust`, contract file shared with the platform | ✓ test, ? api (no host locally; on an Odoo we do not host, plan and install refuse with a sentence), ✗ pw: the dialog's title and first line read the plan's `name`, which the platform fills with the technical name when its index has none ("Install web_timeline" under a row that said "Timeline View") |
 | An unreviewed app asks to confirm first | rights, UI | test `test_store_robust` (plan) | ✓ test, ? browser |
 | A failed install says why and offers Install again | error | test `test_store_robust` | ✓ |
 | The platform does not answer in time: plain sentence, maybe under way | error | test `test_store_robust` | ✓ test, ✓ api (20 s, "could not be reached" on connect, sync, search, sign-in) |
 | Two tabs click Install on the same app | edge | test `test_store_robust` (own cursor) | ✓ |
-| Every platform refusal reads as a sentence, no codes, in Odoo's warning (not the error dialog) | error, UI | test `test_store_robust`, `test_pan_apps`, `test_plain_errors` | ✓ test (19.0.1.16.0: one sentence for an unknown answer, the code to the log; our refusals carry `exception_class` UserError), ? browser |
+| Every platform refusal reads as a sentence, no codes, in Odoo's warning (not the error dialog) | error, UI | test `test_store_robust`, `test_pan_apps`, `test_plain_errors` | ✓ test (19.0.1.16.0: one sentence for an unknown answer, the code to the log; our refusals carry `exception_class` UserError), ✓ pw (a refused proposal opens "Odoo Warning" with the sentence and Close, no details or traceback, desktop and phone) |
 | A copy (neutralized or staging) installs nothing and says so | rights | test `test_pan_apps`, `test_self_install` | ✓ |
 
 ## Self-hosted Odoo (self-hosted.md "Done when")
@@ -47,8 +47,8 @@ last section.
 | Flow | Kinds | Proof | Status |
 |---|---|---|---|
 | Pantalytics Apps lists our apps without an account | happy | e2e `catalog.py` | ✓ e2e, ? api (the read at install met a wrong stand-in address and nothing showed until a sync) |
-| Activate on a free app installs it in one step, no sign-in | happy | e2e `install_free.py`, test, `test_plain_errors` | ✓ e2e, ✓ test (19.0.1.16.0: GitHub unreachable says to check github.com, the exception goes to the log) |
-| Activate on a paid app asks to connect, then installs by itself; the approval lands on the app's own page, where it shows Installing | happy | e2e `install_paid.py`, test `test_pan_apps`; pw by hand | ✓ e2e, ✓ test (back to `/odoo/apps/<id>`, 19.0.1.16.0), ? pw |
+| Activate on a free app installs it in one step, no sign-in | happy | e2e `install_free.py`, test, `test_plain_errors` | ✓ e2e, ✓ test (19.0.1.16.0: GitHub unreachable says to check github.com, the exception goes to the log), ✓ pw (the sentence on the app page, the reason in the log); ✗ the same sentence for an answer from GitHub (404: no such commit or no access), where checking the network is the wrong advice |
+| Activate on a paid app asks to connect, then installs by itself; the approval lands on the app's own page, where it shows Installing | happy | e2e `install_paid.py`, test `test_pan_apps`; pw by hand | ✓ e2e, ✓ test (back to `/odoo/apps/<id>`, 19.0.1.16.0), ✓ pw (stub platform: Activate on Mail Pro, approve, back on Mail Pro's page in the same session) |
 | A newer release arrives through Automatic Updates, or Update when off | happy, upgrade | e2e `update.py`, test | ✓ |
 | A download that is not the catalog's commit is refused on the card | error | e2e `verify_refused.py`, test | ✓ |
 | AI Pro installs its Python packages, asks for a restart, then finishes | happy, edge | e2e `install_ai.py`, `after_restart_ai.py` | ✓ |
@@ -64,13 +64,13 @@ last section.
 | Our build pairs a new Odoo itself (accept_key) | happy | test `test_pan_apps` | ✓ test, ✓ api (accept_key with a real key; a malformed or unknown key refused); the build itself not run |
 | Settings, Pantalytics row starts the pairing; approval lands back on the screen it started from | happy, UI | test `test_connect`, `test_connections` | ✓ test, ✓ api (start, approve, 303 back, key collected; two returns at once give one key), ? pw |
 | The Pantalytics row names the workspace | UI | test (only when Mail Pro's entitlement names it) | ✗ api: "Connected" until Mail Pro is installed and carried, then "company-a.com" |
-| A restored database (new uuid) is told to connect again | edge, error | test (`wrong_database` refusal), `test_settings_rows` | ✓ test (19.0.1.16.0: a signed answer for another database reads as not connected, the row offers Connect), ? api |
+| A restored database (new uuid) is told to connect again | edge, error | test (`wrong_database` refusal), `test_settings_rows` | ✓ test (19.0.1.16.0: a signed answer for another database reads as not connected, the row offers Connect), ✓ api + pw (database.uuid changed: Settings reads Not Connected), ✗ Find More Apps and Add from GitHub still act connected until the platform's first `wrong_database` (they ask `status`, not `is_connected`) |
 | Sign In from Preferences, tab Pantalytics; pairs first when needed | happy, rights | test `test_person` | ✓ test, ✗ api: the approval page never sends the browser back (platform side, asked of odoo-mcp-pro-admin; the return route here already collects the key) |
 | Sign Out revokes the person key, also when the platform is down | happy, error | test `test_person` | ✓ test, ✓ api |
 | A non-administrator reads no key and sees no tab | rights | test `test_person` | ✓ test, ✓ api (connect, accept_key, sign-in, link and ideas all refused) |
 | Calls name the acting administrator, crons name nobody | rights | test `test_person` | ✓ |
 | A partner administrator signs in and is admitted | rights | platform tests only | ? |
-| Disconnect, and the platform revoking the Odoo | happy, error | test `test_pan_apps`, `test_carried`, `test_settings_rows` | ✓ test, ✓ api (a new pairing revokes the old key: 403 `revoked`); Disconnect is the connected Pantalytics row in Settings, after a confirmation (19.0.1.16.0), and tells the platform nothing |
+| Disconnect, and the platform revoking the Odoo | happy, error | test `test_pan_apps`, `test_carried`, `test_settings_rows` | ✓ test, ✓ api (a new pairing revokes the old key: 403 `revoked`); Disconnect is the connected Pantalytics row in Settings, after a confirmation (19.0.1.16.0), and tells the platform nothing; ✓ pw (desktop and phone), ? hurried: the only thing the row with the chevron does is Disconnect, and Disconnect is the dialog's primary button |
 | The key and person keys are stored encrypted, a copy cannot use them | rights | none | ✗ stored as plain text (pan-apps-as-base.md item 5) |
 
 ## Pantalytics base for other apps (pan-apps-as-base.md)
@@ -96,7 +96,7 @@ last section.
 
 | Flow | Kinds | Proof | Status |
 |---|---|---|---|
-| Administrators read ideas, propose one (about one of our apps, a new app or Odoo itself), see close ones first | happy, rights | test `test_ideas` (the stand-in refuses a body without `about`, as the platform does; Propose through call_kw as the button sends it) | ✓ test (19.0.1.16.0), ? api, ✗ shared golden example (asked of the platform) |
+| Administrators read ideas, propose one (about one of our apps, a new app or Odoo itself), see close ones first | happy, rights | test `test_ideas` (the stand-in refuses a body without `about`, as the platform does; Propose through call_kw as the button sends it) | ✓ test (19.0.1.16.0), ✓ pw (stub that refuses a body without `about`: the dialog asks About first, Propose without it says "Missing required fields", with "A new app" the idea opens), ✗ shared golden example (asked of the platform) |
 | One vote a week; a refused vote says why | happy, error | test `test_ideas` | ✓ test, ? api (no idea to vote on: none can be proposed) |
 | A copy reads but never proposes or votes | rights | test `test_ideas` | ✓ |
 | Ideas is visible on every paired Odoo, while the handover calls it not live | UI | none | ? decision for Rutger |
@@ -126,3 +126,21 @@ last section.
 - Suite: `tools/ci_test.sh` 0 failed, 0 errors of 295 tests (tours skip).
 - Not run: an Odoo we host (no hosting agent), real GitHub downloads (TLS
   interception in this sandbox), Odoo 18 and 20, the browser.
+
+## Verification of iteration 1 (2026-12-16, 19.0.1.16.0)
+
+- Suite: `tools/ci_test.sh` 0 failed, 0 errors of 311 tests; `--mode=upgrade`
+  (origin/19.0 at 19.0.1.15.0, then `-u`) 0 failed of 311. ruff check and
+  format pass; version bump 19.0.1.15.0 -> 19.0.1.16.0.
+- Stack: this branch in `odoo:19.0`, the e2e stub platform (signing) behind a
+  stand-in for the store, ideas and refusal routes; Playwright at 1440 and
+  393 px. Screenshots: `shots/odoo-pantalytics-app-store/iter1-verify/`.
+- Walked: Settings rows not connected and connected, Disconnect with its
+  confirmation, Find More Apps not connected and connected, the install
+  dialog, Ideas (Propose with and without About, a refusal in Odoo's
+  warning), a restored database (new database.uuid), Activate on a paid app
+  through the approval back to its page and the GitHub download failure on
+  the card, a non-administrator's search over the API.
+- No revert: every fix holds on screen. Open: the install dialog's
+  technical title, the download sentence for a GitHub 404, the restored
+  database on Find More Apps and Add from GitHub, the Disconnect row.
