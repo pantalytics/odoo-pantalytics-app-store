@@ -83,7 +83,7 @@ class TestPlainErrors(PanAppsCase):
         self.assertNotIn("HTTPSConnectionPool", message)
         self.assertIn("github.com", message)
 
-    def test_a_missing_archive_says_the_same(self):
+    def test_a_missing_archive_does_not_blame_the_network(self):
         class Answer:
             status_code = 404
             headers = {}
@@ -105,3 +105,5 @@ class TestPlainErrors(PanAppsCase):
                     "pantalytics", "odoo-mail-pro", "a" * 40, target, session=Session()
                 )
         self.assertNotIn("HTTP", str(caught.exception))
+        self.assertEqual(str(caught.exception), self_install.NOT_ON_GITHUB)
+        self.assertNotIn("reach github.com", str(caught.exception))

@@ -95,6 +95,9 @@ NO_DOWNLOAD = (
     "This Odoo could not download the app from GitHub. "
     "Check that it can reach github.com, then try again."
 )
+#: GitHub answered, but not with the archive: no such version, or no access.
+#: The network is fine, so the sentence does not send anyone to check it.
+NOT_ON_GITHUB = "GitHub does not have this version of the app. Try again later."
 PIP_TIMEOUT = 900
 COMMIT_FILE = ".pan_commit"
 SOURCE_FILE = ".pan_source"
@@ -311,7 +314,7 @@ def download(owner, repo, commit, target, session=None):
                 repo,
                 commit,
             )
-            raise SelfInstallError(NO_DOWNLOAD)
+            raise SelfInstallError(NOT_ON_GITHUB)
         size = int(response.headers.get("Content-Length") or 0)
         if size > MAX_DOWNLOAD:
             raise SelfInstallError(f"The archive of {repo} is too large.")
