@@ -24,6 +24,7 @@
                             <div invisible="not pan_apps_signed_in"
                                  class="list-group-item d-flex align-items-center gap-3 o_pan_apps_row o_pan_apps_account">
                                 <div class="flex-grow-1 text-truncate">Pantalytics Account</div>
+                                <i class="fa fa-check-circle text-success o_pan_apps_signed_in_check" title="Signed In" aria-label="Signed In"/>
                                 <field name="pan_apps_account_status" class="text-muted text-nowrap"/>
                                 <button name="action_pan_apps_sign_out" type="object" string="Sign Out"
                                         class="btn btn-secondary btn-sm o_pan_apps_sign_out"/>
