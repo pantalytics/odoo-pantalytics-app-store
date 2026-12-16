@@ -50,7 +50,7 @@ STORE_INSTALL_PATH = "/api/v1/apps/store/install"
 # How the host's install of one module goes (GET): attaching, failed, done
 # or none, with the reason of a failure.
 STORE_STATUS_PATH = "/api/v1/apps/store/status"
-# Put a GitHub repository on this Odoo (Apps > Add an Unlisted App): the host
+# Put a GitHub repository on this Odoo (Apps > Add from GitHub): the host
 # adds its code, Apps installs its modules.
 REPO_ADD_PATH = "/api/v1/apps/repo/add"
 # One administrator's own Pantalytics Account (Preferences, tab
