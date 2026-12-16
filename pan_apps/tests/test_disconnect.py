@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Disconnect ends the pairing at Pantalytics too."""
+"""Disconnect ends the pairing at Pantalytics too, and the Pantalytics row
+names the workspace from pan_apps' own signed answer."""
 
 from odoo.tests import tagged
 
@@ -86,3 +87,20 @@ class TestDisconnect(PanAppsCase):
         self.Link.sudo().create({})
         self.Link.current().action_disconnect()
         self.assertFalse(self._end_calls())
+
+
+@tagged("post_install", "-at_install")
+class TestWorkspaceName(PanAppsCase):
+    def test_the_row_names_the_workspace_pan_apps_answer_names(self):
+        self.platform.workspace_name = "Acme BV"
+        self._connect()
+        settings = self.env["res.config.settings"].create({})
+        self.assertEqual(settings.pan_apps_workspace, "Acme BV")
+
+    def test_no_workspace_in_the_answer_reads_connected(self):
+        for name in (None, "", "   "):
+            with self.subTest(name=name):
+                self.platform.workspace_name = name
+                self._connect()
+                settings = self.env["res.config.settings"].create({})
+                self.assertEqual(settings.pan_apps_workspace, "Connected")
