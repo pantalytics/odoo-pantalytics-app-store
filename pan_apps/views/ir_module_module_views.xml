@@ -18,12 +18,14 @@
             <xpath expr="//kanban" position="attributes">
                 <attribute name="can_open">1</attribute>
             </xpath>
-            <!-- Add an Unlisted App: always in Apps' control panel, for an
-                 app Apps does not list (repo_add_views.xml). -->
+            <!-- Add from GitHub: in Apps' control panel, for an app Apps
+                 does not list (repo_add_views.xml). Taken out of the arch on
+                 an Odoo the platform does not let add a repository
+                 (ir_module_module.py, _get_view). -->
             <xpath expr="//kanban/field[@name='to_buy']" position="before">
                 <header>
                     <button type="action" name="%(pan_apps.action_pan_apps_repo_add)d"
-                            string="Add an Unlisted App" class="btn-secondary o_pan_apps_add_unlisted"
+                            string="Add from GitHub" class="btn-secondary o_pan_apps_add_github"
                             display="always" groups="base.group_system"/>
                 </header>
             </xpath>
