@@ -26,7 +26,7 @@ class TestAppsIcon(TransactionCase):
 
 @tagged("post_install", "-at_install")
 class TestAppsFindsNothing(TransactionCase):
-    """A search on Apps that finds nothing points to Find more apps."""
+    """A search on Apps that finds nothing points to Find More Apps."""
 
     def test_the_empty_apps_page_links_find_more_apps(self):
         help_ = self.env.ref("base.open_module_tree").help

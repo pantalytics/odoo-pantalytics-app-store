@@ -63,7 +63,7 @@ class PanAppsIdeaPropose(models.TransientModel):
         )
         return {
             "type": "ir.actions.act_window",
-            "name": _("Propose an idea"),
+            "name": _("Propose an Idea"),
             "res_model": self._name,
             "res_id": self.id,
             "view_mode": "form",
