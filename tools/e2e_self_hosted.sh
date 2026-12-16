@@ -33,7 +33,7 @@ results=()
 free_port() { python3 -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])"; }
 
 cleanup() {
-  docker rm -f "$net-odoo" "$net-stub" "$net-db" >/dev/null 2>&1 || true
+  docker rm -fv "$net-odoo" "$net-stub" "$net-db" >/dev/null 2>&1 || true
   docker volume rm "$volume" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
   rm -rf "$work"
@@ -207,7 +207,7 @@ catalog "$free_new"
 
 # A new container on the same volume: a restart, or an image update.
 restart() {
-  docker rm -f "$net-odoo" >/dev/null
+  docker rm -fv "$net-odoo" >/dev/null
   start_odoo || fail "Odoo starts again on the same data volume"
   pass "Odoo starts again on the same data volume"
 }

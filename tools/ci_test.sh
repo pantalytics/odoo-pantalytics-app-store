@@ -9,7 +9,7 @@ odoo_image="${ODOO_IMAGE:-odoo:$series}"
 pg_image="${PG_IMAGE:-postgres:16}"
 net="pan-apps-ci-$$"
 log="$(mktemp)"
-cleanup() { docker rm -f "$net-db" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
+cleanup() { docker rm -fv "$net-db" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 docker network create "$net" >/dev/null

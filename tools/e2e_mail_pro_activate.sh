@@ -37,14 +37,14 @@ cleanup() {
     echo "E2E_KEEP: containers $net-{db,stub,odoo} and $work stay"
     return
   fi
-  docker rm -f "$net-odoo" "$net-stub" "$net-db" >/dev/null 2>&1 || true
+  docker rm -fv "$net-odoo" "$net-stub" "$net-db" >/dev/null 2>&1 || true
   docker volume rm "$volume" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
 # A run that was stopped half way left these: start clean.
-docker rm -f "$net-odoo" "$net-stub" "$net-db" >/dev/null 2>&1 || true
+docker rm -fv "$net-odoo" "$net-stub" "$net-db" >/dev/null 2>&1 || true
 docker volume rm "$volume" >/dev/null 2>&1 || true
 docker network rm "$net" >/dev/null 2>&1 || true
 
