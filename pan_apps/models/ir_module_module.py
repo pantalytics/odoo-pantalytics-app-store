@@ -64,6 +64,10 @@ def _is_url(icon):
     return (icon or "").startswith(("https://", "http://"))
 
 
+#: Apps' header button Add from GitHub (views/ir_module_module_views.xml).
+ADD_FROM_GITHUB = "//header/button[contains(@class, 'o_pan_apps_add_github')]"
+
+
 def code_here(name):
     return bool(Manifest.for_addon(name, display_warning=False))
 
@@ -87,6 +91,39 @@ class IrModuleModule(models.Model):
         selection_add=[("pantalytics", "Pantalytics Apps"), ("official",)],
         ondelete={"pantalytics": "set default"},
     )
+
+    # ---- Apps' Add from GitHub ------------------------------------------
+
+    # The kanban's header button (views/ir_module_module_views.xml) is taken
+    # out of the arch on an Odoo the platform does not let add a repository
+    # (`repo_add`, link_github.py). Done here rather than with `invisible`:
+    # a header button's `invisible` sees only the action's context, which
+    # the web client caches, and a JS patch would hang on Odoo internals
+    # that differ between 18, 19 and 20. Whether adding is on is part of
+    # the view cache's key, so a change of state needs no invalidation:
+    # the next get_views is built for it. The web client may show the arch
+    # it cached once more; Add then refuses (repo_add.py).
+    @api.model
+    def _pan_repo_add_on(self):
+        return self.env["pan.apps.link"].sudo().repo_add_state() == "on"
+
+    @api.model
+    def _get_view_cache_key(self, view_id=None, view_type="form", **options):
+        key = super()._get_view_cache_key(view_id, view_type, **options)
+        if view_type == "kanban":
+            key += (("pan_apps_repo_add", self._pan_repo_add_on()),)
+        return key
+
+    @api.model
+    def _get_view(self, view_id=None, view_type="form", **options):
+        arch, view = super()._get_view(view_id, view_type, **options)
+        if view_type == "kanban" and not self._pan_repo_add_on():
+            for button in arch.xpath(ADD_FROM_GITHUB):
+                header = button.getparent()
+                header.remove(button)
+                if not len(header):
+                    header.getparent().remove(header)
+        return arch, view
 
     # ---- the store -----------------------------------------------------
 
@@ -113,6 +150,8 @@ class IrModuleModule(models.Model):
             # come from the public catalog and its host installs them.
             self._pan_read_catalog()
             link._pan_keep_github(None)
+            # Nor does the platform add a repository to it.
+            link._pan_keep_repo_add({"repo_add": "not_hosted"})
             vals = {"last_sync": fields.Datetime.now()}
             if link.last_error == REFUSALS["not_hosted"]:
                 vals["last_error"] = False
@@ -127,6 +166,7 @@ class IrModuleModule(models.Model):
         # The workspace's GitHub, and the acting administrator's own
         # account when the call named them (Preferences, tab Pantalytics).
         link._pan_keep_github(answer)
+        link._pan_keep_repo_add(answer)
         link._pan_keep_person(answer)
         # Whether a provider of ours puts the code here. A platform that
         # does not say keeps the path it had.
