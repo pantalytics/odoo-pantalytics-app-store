@@ -2,8 +2,21 @@
 # Install pan_apps in a fresh database on the official Odoo image and run
 # its tests. The same script runs in CI and on a laptop; Docker is all it
 # needs. ODOO_IMAGE / PG_IMAGE override the images (e.g. a registry mirror).
+#
+# --mode=upgrade installs the release a customer runs first (BASE_REF,
+# default origin/<series>, the release branch), then upgrades it to this
+# checkout with -u and runs the tests there: the migrations run somewhere
+# before a customer's database.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+mode=fresh
+for arg in "$@"; do
+  case "$arg" in
+    --mode=fresh) mode=fresh ;;
+    --mode=upgrade) mode=upgrade ;;
+    *) echo "usage: $0 [--mode=fresh|--mode=upgrade]" >&2; exit 2 ;;
+  esac
+done
 series="$(python3 -c "import ast;print('.'.join(ast.literal_eval(open('$here/pan_apps/__manifest__.py').read())['version'].split('.')[:2]))")"
 odoo_image="${ODOO_IMAGE:-odoo:$series}"
 pg_image="${PG_IMAGE:-postgres:16}"
@@ -18,11 +31,32 @@ docker run -d --name "$net-db" --network "$net" \
 for _ in $(seq 1 30); do docker exec "$net-db" pg_isready -U odoo >/dev/null 2>&1 && break; sleep 1; done
 
 # The image's entrypoint takes the database from HOST / USER / PASSWORD.
-docker run --rm --network "$net" -v "$here:/mnt/extra-addons:ro" \
-  -e HOST="$net-db" -e USER=odoo -e PASSWORD=odoo "$odoo_image" \
-  odoo -d ci \
-  --addons-path=/usr/lib/python3/dist-packages/odoo/addons,/mnt/extra-addons \
-  -i pan_apps,hr --test-enable --test-tags=pan_apps --stop-after-init --log-level=test 2>&1 | tee "$log"
+odoo_run() {
+  local addons="$1"; shift
+  docker run --rm --network "$net" -v "$addons:/mnt/extra-addons:ro" \
+    ${server_url:+-e PAN_APPS_SERVER_URL="$server_url"} \
+    -e HOST="$net-db" -e USER=odoo -e PASSWORD=odoo "$odoo_image" \
+    odoo -d ci \
+    --addons-path=/usr/lib/python3/dist-packages/odoo/addons,/mnt/extra-addons "$@"
+}
+
+install="-i"
+server_url=""
+if [[ "$mode" == upgrade ]]; then
+  base_ref="${BASE_REF:-origin/$series}"
+  base="$(mktemp -d)"
+  trap 'cleanup; rm -rf "$base"' EXIT
+  git -C "$here" archive "$base_ref" pan_apps | tar -x -C "$base"
+  chmod -R a+rX "$base"
+  echo "Installing pan_apps as on $base_ref, then upgrading to this checkout."
+  # The install reads the catalog: never from production, nothing answers here.
+  server_url="http://127.0.0.1:9"
+  odoo_run "$base" -i pan_apps,hr --stop-after-init
+  server_url=""
+  install="-u"
+fi
+odoo_run "$here" "$install" pan_apps,hr \
+  --test-enable --test-tags=pan_apps --stop-after-init --log-level=test 2>&1 | tee "$log"
 
 summary="$(grep -E "[0-9]+ failed, [0-9]+ error\(s\) of [0-9]+ tests" "$log" | tail -1 || true)"
 echo "summary: ${summary:-none}"

@@ -92,8 +92,8 @@ MAX_UNPACKED = 1024 * 1024 * 1024
 DOWNLOAD_TIMEOUT = (10, 120)
 #: On the app's card when the archive did not come: the reason is logged.
 NO_DOWNLOAD = (
-    "Could not download the app from GitHub. "
-    "Check that this Odoo can reach github.com, then try again."
+    "This Odoo could not download the app from GitHub. "
+    "Check that it can reach github.com, then try again."
 )
 PIP_TIMEOUT = 900
 COMMIT_FILE = ".pan_commit"

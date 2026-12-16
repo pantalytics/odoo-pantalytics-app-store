@@ -597,7 +597,7 @@ class IrModuleModule(models.Model):
             raise Busy(
                 _(
                     "Odoo is busy installing or updating another app. "
-                    "This starts again by itself in a minute."
+                    "It tries again on its own in a minute."
                 )
             )
         try:
@@ -607,7 +607,7 @@ class IrModuleModule(models.Model):
             raise Busy(
                 _(
                     "Odoo is busy with another task. "
-                    "This starts again by itself in a minute."
+                    "It tries again on its own in a minute."
                 )
             ) from error
 
