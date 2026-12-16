@@ -253,8 +253,11 @@ class TestStoreSearch(PanAppsCase):
                 "group_ids": [(6, 0, [self.env.ref("base.group_user").id])],
             }
         )
-        with self.assertRaises(AccessError):
-            self.Link.with_user(user).search_store("queue")
+        self._connect()
+        answer = self.Link.with_user(user).search_store("queue")
+        self.assertEqual(answer["message"], "Ask an administrator to add apps.")
+        self.assertTrue(answer["final"])  # no Try again
+        self.assertNotIn(platform.SEARCH_PATH, self.platform.paths())
 
     def test_the_screen_is_in_the_backend_bundle(self):
         bundle = self.env["ir.qweb"]._get_asset_bundle("web.assets_backend", css=False)

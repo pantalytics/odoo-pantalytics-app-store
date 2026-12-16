@@ -56,6 +56,9 @@ STORE_STATES = [
 RESYNC_AFTER = timedelta(hours=1)
 # When the public catalog was last read.
 CATALOG_READ_PARAM = "pan_apps.catalog_read"
+#: When a store read last failed: a refusal (a copy's 403 `staging`, a
+#: host that is down) is tried again an hour later, not every minute.
+SYNC_TRIED_PARAM = "pan_apps.sync_tried"
 COPY_MESSAGE = "This database is a copy. Install apps on the production database."
 
 
@@ -137,7 +140,7 @@ class IrModuleModule(models.Model):
     def _pan_connected(self):
         """The link when this Odoo is connected, else None."""
         link = self.env["pan.apps.link"].current()
-        return link if link and link.status == "active" else None
+        return link if link.is_connected() else None
 
     @api.model
     def _pan_sync(self):
@@ -255,7 +258,7 @@ class IrModuleModule(models.Model):
                 )
             elif record.state == "uninstalled" and not code_here(name):
                 vals.update(self._pan_shown(app))
-            record.write(vals)
+            record._pan_write_changed(vals)
         stale = Module.search(
             [("pan_store_key", "!=", False), ("pan_store_key", "not in", list(seen))]
         )
@@ -317,6 +320,9 @@ class IrModuleModule(models.Model):
         except Exception as error:  # noqa: BLE001 - recorded, never raised
             _logger.warning("[Apps] store sync failed: %s", error)
             link.sudo().write({"last_error": str(error)[:250]})
+            self.env["ir.config_parameter"].sudo().set_param(
+                SYNC_TRIED_PARAM, fields.Datetime.to_string(fields.Datetime.now())
+            )
 
     @api.model
     def _pan_catalog_guarded(self, timeout=platform.TIMEOUT):
@@ -354,10 +360,12 @@ class IrModuleModule(models.Model):
             if busy or due:
                 self._pan_catalog_guarded()
         else:
-            due = (
-                not link.last_sync
-                or link.last_sync < fields.Datetime.now() - RESYNC_AFTER
+            tried = self.env["ir.config_parameter"].sudo().get_param(SYNC_TRIED_PARAM)
+            last = max(
+                filter(None, (link.last_sync, fields.Datetime.to_datetime(tried))),
+                default=None,
             )
+            due = not last or last < fields.Datetime.now() - RESYNC_AFTER
             if busy or due:
                 self._pan_sync_guarded()
         self._pan_self_work_soon(auto_update=bool(busy or due))
@@ -405,7 +413,10 @@ class IrModuleModule(models.Model):
         if not self._pan_connected():
             # Connect first, then the install runs by itself once approved.
             self.ensure_one()
-            Link = self.env["pan.apps.link"]
+            # Back on this app's page after the approval, where it shows
+            # Installing, unless the caller said where (Mail Pro's gate).
+            back = self.env.context.get("pan_apps_back") or f"/odoo/apps/{self.id}"
+            Link = self.env["pan.apps.link"].with_context(pan_apps_back=back)
             action = Link.action_connect()
             self.env["ir.config_parameter"].sudo().set_param(
                 INSTALL_AFTER_CONNECT_PARAM, self.pan_store_key

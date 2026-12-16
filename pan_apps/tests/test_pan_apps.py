@@ -347,9 +347,19 @@ class TestPanApps(PanAppsCase):
         # A paid app: a free one installs itself (test_self_install).
         self.platform.apps = [_app(paid=True)]
         self.Module._cron_sync()
-        action = self._record().button_immediate_install()
+        Link = type(self.Link)
+        connect, backs = Link.action_connect, []
+
+        def remember(link):
+            backs.append(link.env.context.get("pan_apps_back"))
+            return connect(link)
+
+        with patch.object(Link, "action_connect", remember):
+            action = self._record().button_immediate_install()
         self.assertEqual(action["type"], "ir.actions.act_url")
         self.assertIn("code=ABCD-1234", action["url"])
+        # back on the app's own page after the approval, where it installs
+        self.assertEqual(backs, [f"/odoo/apps/{self._record().id}"])
         self.assertNotIn(platform.INSTALL_PATH, self.platform.paths())
         # the person approves; the key comes back and the install runs
         self.Link.accept_key(KEY)

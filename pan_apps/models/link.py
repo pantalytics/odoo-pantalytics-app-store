@@ -165,10 +165,9 @@ class NoAnswerInTime(Refusal):
 
 
 #: What Find More Apps says on an Odoo that is not connected.
-SEARCH_CONNECT = (
-    "Connect this Odoo to Pantalytics first to search the store: "
-    "Sign In under Preferences, tab Pantalytics."
-)
+SEARCH_CONNECT = "Sign in to Pantalytics to search more apps."
+#: What Find More Apps says to someone who is not an administrator.
+SEARCH_ADMIN = "Ask an administrator to add apps."
 #: The panel's page of Odoo instances: install happens there for now.
 PANEL_PATH = "/admin/instances"
 #: Results one search asks for, the platform's most.
@@ -206,6 +205,21 @@ class PanAppsLink(models.Model):
     def _module_version(self):
         module = self.env["ir.module.module"].sudo().search([("name", "=", "pan_apps")])
         return module.latest_version or ""
+
+    def belongs_here(self):
+        """False when the last signed answer named another database: a
+        restore that got a new database.uuid. The platform refuses every
+        call then (`wrong_database`), and the screens offer Connect."""
+        self.ensure_one()
+        try:
+            named = json.loads(self.entitlement_json or "{}").get("db_uuid")
+        except (ValueError, AttributeError):
+            return True
+        return not named or named == self._db_uuid()
+
+    def is_connected(self):
+        """Connected, and to this database."""
+        return bool(self) and self.status == "active" and self.belongs_here()
 
     @api.model
     def is_copy(self):
@@ -453,7 +467,9 @@ class PanAppsLink(models.Model):
         series (Apps > Find More Apps). Returns {"results": [...], "message":
         ""}; a refusal or no answer is the message, never an error, so the
         screen can show it next to the search box."""
-        self._check_admin()
+        if not self.env.su and not self.env.user.has_group("base.group_system"):
+            # Nothing to try again: `final` keeps the screen's Try again off.
+            return {"results": [], "message": _(SEARCH_ADMIN), "final": True}
         link = self.current()
         if not link or link.status != "active":
             return {"results": [], "message": _(SEARCH_CONNECT), "connect": True}

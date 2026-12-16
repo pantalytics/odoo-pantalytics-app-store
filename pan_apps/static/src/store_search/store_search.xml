@@ -23,7 +23,7 @@
                 <div t-if="state.message" class="alert alert-warning o_pan_store_message" role="alert">
                     <t t-esc="state.message"/>
                     <button t-if="state.connect" type="button" class="btn btn-link p-0 ms-2 align-baseline" t-on-click="openPreferences">Sign In</button>
-                    <button t-else="" type="button" class="btn btn-link p-0 ms-2 align-baseline o_pan_store_retry" t-on-click="() => this.search()">Try again</button>
+                    <button t-elif="!state.final" type="button" class="btn btn-link p-0 ms-2 align-baseline o_pan_store_retry" t-on-click="() => this.search()">Try again</button>
                 </div>
                 <p t-elif="state.searched and !state.loading and !state.results.length" class="text-muted o_pan_store_empty">
                     No apps match your search.
@@ -32,7 +32,7 @@
                     <div t-foreach="state.results" t-as="app" t-key="app.module" class="list-group-item o_pan_store_result">
                         <div class="d-flex flex-wrap align-items-baseline gap-2">
                             <strong class="o_pan_store_name" t-esc="app.name"/>
-                            <code class="small" t-esc="app.module"/>
+                            <code t-if="env.debug" class="small" t-esc="app.module"/>
                             <span t-if="app.label" t-attf-class="badge {{ labelClass(app.label) }}" t-esc="app.label"/>
                             <span t-if="app.recommended" class="badge text-bg-light border">Recommended</span>
                             <span t-if="app.installed" class="badge bg-success-subtle text-success-emphasis o_pan_store_installed"><i class="fa fa-check me-1" aria-hidden="true"/>Installed</span>
@@ -89,10 +89,10 @@
                 <div t-if="props.notice" class="alert alert-info o_pan_store_notice" role="status" t-esc="props.notice"/>
                 <p>
                     <strong t-esc="name"/>
-                    <code class="ms-2 small" t-esc="props.plan.module"/>
+                    <code t-if="env.debug" class="ms-2 small" t-esc="props.plan.module"/>
                 </p>
                 <t t-set="plan" t-value="props.plan.plan"/>
-                <div t-if="props.plan.adds.length" class="mb-3 o_pan_store_adds">
+                <div t-if="env.debug and props.plan.adds.length" class="mb-3 o_pan_store_adds">
                     <div class="fw-bold">Repositories added to this Odoo</div>
                     <ul class="mb-0">
                         <li t-foreach="props.plan.adds" t-as="add" t-key="add_index">
@@ -102,7 +102,7 @@
                         </li>
                     </ul>
                 </div>
-                <div t-if="plan.install.length" class="mb-3 o_pan_store_modules">
+                <div t-if="env.debug and plan.install.length" class="mb-3 o_pan_store_modules">
                     <div class="fw-bold">Modules Odoo installs</div>
                     <div class="d-flex flex-wrap gap-1">
                         <code t-foreach="plan.install" t-as="mod" t-key="mod_index" class="border rounded px-1" t-esc="mod"/>

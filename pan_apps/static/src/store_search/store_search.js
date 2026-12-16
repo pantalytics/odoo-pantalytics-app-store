@@ -211,6 +211,7 @@ export class StoreSearch extends Component {
             results: [],
             message: "",
             connect: false,
+            final: false,
             loading: false,
             searched: false,
             panelUrl: "",
@@ -294,6 +295,7 @@ export class StoreSearch extends Component {
             loading: true,
             message: "",
             connect: false,
+            final: false,
             announce: _t("Searching"),
         });
         let answer;
@@ -310,6 +312,7 @@ export class StoreSearch extends Component {
             results,
             message: answer.message || "",
             connect: Boolean(answer.connect),
+            final: Boolean(answer.final),
             panelUrl: answer.panel_url || this.state.panelUrl,
             // A refused search says nothing about installing here.
             canInstall: answer.message ? this.state.canInstall : Boolean(answer.can_install),

@@ -35,12 +35,16 @@ class ResConfigSettings(models.TransientModel):
     pan_apps_connected = fields.Boolean(compute="_compute_pan_apps_link")
     pan_apps_workspace = fields.Char("Pantalytics", compute="_compute_pan_apps_link")
     pan_apps_github = fields.Char("GitHub", compute="_compute_pan_apps_link")
+    pan_apps_github_shown = fields.Boolean(compute="_compute_pan_apps_link")
     pan_apps_copy = fields.Boolean(compute="_compute_pan_apps_link")
 
     @api.depends("company_id")
     def _compute_pan_apps_link(self):
         Link = self.env["pan.apps.link"]
-        connected = Link.current().status == "active"
+        connected = Link.current().is_connected()
+        # Not connected, the row connects first; connected, it is there only
+        # where the platform adds repositories (as Add from GitHub).
+        github_shown = Link.repo_add_state() in ("on", "not_connected")
         workspace = (
             Link.workspace_name() or _("Connected") if connected else _("Not Connected")
         )
@@ -48,6 +52,7 @@ class ResConfigSettings(models.TransientModel):
             settings.pan_apps_connected = connected
             settings.pan_apps_workspace = workspace
             settings.pan_apps_github = Link.github_status()
+            settings.pan_apps_github_shown = github_shown
             settings.pan_apps_copy = Link.is_copy()
 
     @api.model
@@ -85,6 +90,11 @@ class ResConfigSettings(models.TransientModel):
         ):
             return {"type": "ir.actions.client", "tag": "reload"}
         return self.env["pan.apps.link"].action_connect()
+
+    def action_pan_apps_disconnect(self):
+        """The Pantalytics row, connected: after the confirmation."""
+        self.env["pan.apps.link"].current().action_disconnect()
+        return {"type": "ir.actions.client", "tag": "reload"}
 
     def action_pan_apps_github(self):
         """The GitHub row."""
