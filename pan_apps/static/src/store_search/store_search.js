@@ -268,10 +268,16 @@ export class StoreSearch extends Component {
         return { controlPanel: {} };
     }
 
-    // The page-level hint: only once a search answered, without an error,
-    // that this screen does not install.
+    // The page-level hint: only above results, once a search answered,
+    // without an error, that this screen does not install. Above nothing it
+    // is the only line on screen, about installing nothing.
     get showPanelHint() {
-        return this.state.searched && !this.state.canInstall && !this.state.message;
+        return (
+            this.state.searched &&
+            this.state.results.length > 0 &&
+            !this.state.canInstall &&
+            !this.state.message
+        );
     }
 
     sayInstalled() {

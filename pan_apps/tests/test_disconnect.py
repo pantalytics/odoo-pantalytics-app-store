@@ -3,6 +3,7 @@
 names the workspace from pan_apps' own signed answer."""
 
 from odoo.tests import tagged
+from odoo.tools import file_open
 
 from ..models import platform
 from ..models.link import NOT_ENDED
@@ -104,3 +105,17 @@ class TestWorkspaceName(PanAppsCase):
                 self._connect()
                 settings = self.env["res.config.settings"].create({})
                 self.assertEqual(settings.pan_apps_workspace, "Connected")
+
+
+@tagged("post_install", "-at_install")
+class TestInstallHint(PanAppsCase):
+    def test_the_install_hint_shows_above_results_only(self):
+        """ "To install, open this Odoo in your Pantalytics account." above
+        an empty page or "No apps match your search." is about nothing."""
+        with file_open("pan_apps/static/src/store_search/store_search.js") as js:
+            script = js.read()
+        getter = script[script.index("get showPanelHint()") :]
+        getter = getter[: getter.index("}")]
+        self.assertIn("this.state.results.length > 0", getter)
+        with file_open("pan_apps/static/src/store_search/store_search.xml") as xml:
+            self.assertIn('t-if="showPanelHint"', xml.read())
