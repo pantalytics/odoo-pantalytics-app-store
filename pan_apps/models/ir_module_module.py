@@ -36,7 +36,7 @@ import logging
 from datetime import timedelta
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 from odoo.modules.module import Manifest
 
 from . import platform
@@ -132,7 +132,7 @@ class IrModuleModule(models.Model):
     @api.model
     def _pan_link(self):
         link = self.env["pan.apps.link"].current()
-        if not link or link.status != "active":
+        if not link.is_connected():
             raise UserError(_(CONNECT_MESSAGE))
         return link
 
@@ -312,7 +312,7 @@ class IrModuleModule(models.Model):
         """_pan_sync for a cron or a side step: a failure is recorded on the
         link, never raised."""
         link = self.env["pan.apps.link"].current()
-        if not link or link.status != "active":
+        if not link.is_connected():
             return
         try:
             with self.env.cr.savepoint():
@@ -377,6 +377,13 @@ class IrModuleModule(models.Model):
         and their code not here."""
         return self.filtered(lambda m: m.pan_store_key and not code_here(m.name))
 
+    def _pan_check_admin(self):
+        """Only an administrator adds or updates code on this server, as
+        Odoo's own Install refuses anyone else (`assert_log_admin_access`).
+        Asked before any path is chosen, so no work is queued first."""
+        if not self.env.su and not self.env.user.has_group("base.group_system"):
+            raise AccessError(_("Only an administrator can install or update apps."))
+
     def _pan_refuse_on_copy(self):
         if self.env["pan.apps.link"].is_copy():
             raise UserError(_(COPY_MESSAGE))
@@ -398,6 +405,7 @@ class IrModuleModule(models.Model):
         }
 
     def _pan_install(self):
+        self._pan_check_admin()
         self._pan_refuse_on_copy()
         path = self._pan_path()
         if path == "blocked":
@@ -503,6 +511,7 @@ class IrModuleModule(models.Model):
         """Update with Automatic Updates off: the server pulls the app's
         newest version, takes a backup and upgrades the module. On an Odoo
         that installs our apps itself, the cron does it (`_pan_self_update`)."""
+        self._pan_check_admin()
         self._pan_refuse_on_copy()
         path = self._pan_path()
         if path == "blocked" or (path == "hosted" and not self._pan_connected()):
@@ -525,5 +534,6 @@ class IrModuleModule(models.Model):
         self.env.ref("pan_apps.cron_sync")._trigger()
 
     def action_pan_retry_sync(self):
+        self._pan_check_admin()
         self._pan_sync()
         return {"type": "ir.actions.client", "tag": "reload"}
