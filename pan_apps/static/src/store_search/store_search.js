@@ -524,7 +524,7 @@ export class StoreSearch extends Component {
         this.action.doAction("base_setup.action_general_configuration");
     }
 
-    // Apps > Add from GitHub: a repository onto this Odoo. Its apps show
+    // Apps > Add an unlisted app: a repository onto this Odoo. Its apps show
     // in this search once it is added, so search again on the way back.
     addFromGithub() {
         this.action.doAction("pan_apps.action_pan_apps_repo_add", {

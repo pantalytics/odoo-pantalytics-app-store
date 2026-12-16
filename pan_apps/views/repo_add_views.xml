@@ -1,16 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- Apps > Add from GitHub (models/repo_add.py): opened from Find more
+    <!-- Apps > Add an unlisted app (models/repo_add.py): opened from Find more
          apps and from the empty Apps. -->
     <record id="pan_apps_repo_add_view_form" model="ir.ui.view">
         <field name="name">pan.apps.repo.add.form</field>
         <field name="model">pan.apps.repo.add</field>
         <field name="arch" type="xml">
-            <form string="Add an app">
+            <form string="Add an app that is not listed">
                 <group>
                     <field name="url" placeholder="https://github.com/..."/>
                 </group>
-                <p class="text-muted mb-0">Private repositories need GitHub, connected in Settings.</p>
+                <field name="github_state" invisible="1"/>
+                <field name="github_url" invisible="1"/>
+                <p class="text-muted mb-0" invisible="github_state != 'connected'">GitHub is connected, so private repositories work too.</p>
+                <p class="text-muted mb-0" invisible="github_state != 'not_connected'">A private repository needs GitHub connected first.
+                    <button name="action_connect_github" type="object" class="btn btn-link p-0 align-baseline o_pan_apps_connect_github" string="Connect GitHub"/></p>
+                <p class="text-muted mb-0" invisible="github_state">A private repository needs GitHub, connected in Settings, Pantalytics Apps.</p>
                 <footer>
                     <button name="action_add" type="object" string="Add" class="btn-primary"/>
                     <button string="Discard" special="cancel" class="btn-secondary"/>
@@ -20,7 +25,7 @@
     </record>
 
     <record id="action_pan_apps_repo_add" model="ir.actions.act_window">
-        <field name="name">Add an app</field>
+        <field name="name">Add an app that is not listed</field>
         <field name="res_model">pan.apps.repo.add</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>
