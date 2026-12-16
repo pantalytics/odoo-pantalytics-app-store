@@ -12,13 +12,14 @@ Stored as `pan_apps.auto_update` = on / off (no value is on).
 Anonymous Usage (on by default) counts installs and updates without
 saying who: `pan_apps.anonymous_usage` = on / off.
 
-The section is one card of rows (views/res_config_settings_views.xml): the
-two switches, which wait for Save like any setting. Under it one line
-links to Preferences, tab Pantalytics (res_users.py), where each
-administrator signs in and the company's GitHub is connected.
+The section is one card of rows (views/res_config_settings_views.xml). What
+is the company's is here: Pantalytics (this Odoo's connection, with the
+workspace's name), GitHub (the workspace's, link_github.py) and the two
+switches, which wait for Save like any setting. An administrator's own
+Pantalytics Account is under Preferences, tab Pantalytics (res_users.py).
 """
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 
 from . import platform
 
@@ -31,23 +32,23 @@ class ResConfigSettings(models.TransientModel):
 
     pan_apps_auto_update = fields.Boolean("Automatic Updates", default=True)
     pan_apps_anonymous_usage = fields.Boolean("Anonymous Usage", default=True)
-    pan_apps_status = fields.Char(compute="_compute_pan_apps_link")
     pan_apps_connected = fields.Boolean(compute="_compute_pan_apps_link")
-    pan_apps_pending = fields.Boolean(compute="_compute_pan_apps_link")
+    pan_apps_workspace = fields.Char("Pantalytics", compute="_compute_pan_apps_link")
+    pan_apps_github = fields.Char("GitHub", compute="_compute_pan_apps_link")
     pan_apps_copy = fields.Boolean(compute="_compute_pan_apps_link")
-    pan_apps_error = fields.Char(compute="_compute_pan_apps_link")
 
     @api.depends("company_id")
     def _compute_pan_apps_link(self):
         Link = self.env["pan.apps.link"]
-        link = Link.current()
-        labels = dict(link._fields["status"].selection)
+        connected = Link.current().status == "active"
+        workspace = (
+            Link.workspace_name() or _("Connected") if connected else _("Not Connected")
+        )
         for settings in self:
-            settings.pan_apps_status = labels.get(link.status or "not_connected")
-            settings.pan_apps_connected = link.status == "active"
-            settings.pan_apps_pending = link.status == "pending"
+            settings.pan_apps_connected = connected
+            settings.pan_apps_workspace = workspace
+            settings.pan_apps_github = Link.github_status()
             settings.pan_apps_copy = Link.is_copy()
-            settings.pan_apps_error = link.last_error or False
 
     @api.model
     def get_values(self):
@@ -74,19 +75,17 @@ class ResConfigSettings(models.TransientModel):
             link.store_call(platform.AUTO_UPDATE_PATH, {"enabled": want}, method="PUT")
         params.set_param(PARAM, "on" if want else "off")
 
-    def action_pan_apps_preferences(self):
-        """The line under the card: Preferences, tab Pantalytics."""
-        return self.env["res.users"].action_pan_apps_preferences()
-
     def action_pan_apps_connect(self):
+        """The Pantalytics row, not connected: collect an approval that is
+        already given, else start one."""
+        link = self.env["pan.apps.link"].current()
+        if (
+            link.status == "pending"
+            and link.with_user(self.env.user).action_check_approval()
+        ):
+            return {"type": "ir.actions.client", "tag": "reload"}
         return self.env["pan.apps.link"].action_connect()
 
-    def action_pan_apps_check(self):
-        link = self.env["pan.apps.link"].current()
-        if link:
-            link.action_check_approval()
-        return {"type": "ir.actions.client", "tag": "reload"}
-
-    def action_pan_apps_sync(self):
-        self.env["ir.module.module"]._pan_sync()
-        return {"type": "ir.actions.client", "tag": "reload"}
+    def action_pan_apps_github(self):
+        """The GitHub row."""
+        return self.env["pan.apps.link"].action_github()

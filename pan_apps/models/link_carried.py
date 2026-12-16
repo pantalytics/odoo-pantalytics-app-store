@@ -156,6 +156,21 @@ class PanAppsLink(models.Model):
         return payload
 
     @api.model
+    def workspace_name(self):
+        """The workspace this Odoo is connected to, as a signed entitlement
+        names it: ours, or that of another app here (one Odoo has one
+        workspace). "" when none does."""
+        link = self.current()
+        if not link or link.status != "active":
+            return ""
+        rows = self.env["pan.apps.entitlement"].sudo().search([])
+        for signed in (link.entitlement_json, *rows.mapped("entitlement_json")):
+            name = json.loads(signed).get("workspace_name") if signed else ""
+            if isinstance(name, str) and name.strip():
+                return name.strip()[:200]
+        return ""
+
+    @api.model
     def app_status(self, code):
         """What the platform last said about app `code`: the entitlement's
         own status (active, revoked), a refusal (unknown_app,

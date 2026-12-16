@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Preferences, tab Pantalytics: an administrator's own Pantalytics Account
-and the workspace's GitHub.
+"""Preferences, tab Pantalytics: an administrator's own Pantalytics Account.
+The company's connection and GitHub are in Settings, Pantalytics Apps.
 
 **Sign In.** On an Odoo that is not paired yet, Sign In runs the pairing
 (`pan.apps.link.action_connect`): its approval also signs in the person
@@ -64,19 +64,8 @@ class ResUsers(models.Model):
     pan_apps_account_status = fields.Char(
         "Pantalytics Account", compute="_compute_pan_apps_account", groups=ADMIN
     )
-    pan_apps_github_status = fields.Char(
-        "GitHub Status", compute="_compute_pan_apps_account", groups=ADMIN
-    )
 
     def _compute_pan_apps_account(self):
-        Link = self.env["pan.apps.link"]
-        state, _url = Link.github_state()
-        github = _("Not Connected")
-        if state == "connected":
-            accounts = Link.github_accounts()
-            github = (
-                _("Connected · %s", ", ".join(accounts)) if accounts else _("Connected")
-            )
         for user in self:
             data = user.sudo()
             signed_in = bool(data.pan_apps_person_key)
@@ -90,7 +79,6 @@ class ResUsers(models.Model):
                 if signed_in
                 else _("Not Signed In")
             )
-            user.pan_apps_github_status = github
 
     # ---- who may ------------------------------------------------------------
 
@@ -172,27 +160,6 @@ class ResUsers(models.Model):
                 )
         self.sudo()._pan_apps_forget_person()
         return {"type": "ir.actions.client", "tag": "reload"}
-
-    def action_pan_apps_github(self):
-        """The GitHub row: the platform's page where the workspace's GitHub
-        is connected, in a new tab. Not connected to Pantalytics yet: Sign
-        In first, which pairs this Odoo."""
-        self._pan_apps_check_self()
-        link = self.env["pan.apps.link"].current()
-        if not link or link.status != "active":
-            return self.action_pan_apps_sign_in()
-        _state, url = self.env["pan.apps.link"].github_state()
-        if not url:
-            # The platform says where on the next read of the store.
-            self.env["ir.module.module"]._pan_sync_guarded()
-            _state, url = self.env["pan.apps.link"].github_state()
-        if not url:
-            raise UserError(
-                _(
-                    "Pantalytics did not say where to connect GitHub. Try again in a minute."
-                )
-            )
-        return {"type": "ir.actions.act_url", "url": url, "target": "new"}
 
     @api.model
     def action_pan_apps_preferences(self):
