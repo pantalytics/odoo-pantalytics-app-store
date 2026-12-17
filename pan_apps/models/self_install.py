@@ -90,6 +90,14 @@ CODELOAD = "https://codeload.github.com/{owner}/{repo}/zip/{commit}"
 MAX_DOWNLOAD = 200 * 1024 * 1024
 MAX_UNPACKED = 1024 * 1024 * 1024
 DOWNLOAD_TIMEOUT = (10, 120)
+#: On the app's card when the archive did not come: the reason is logged.
+NO_DOWNLOAD = (
+    "This Odoo could not download the app from GitHub. "
+    "Check that it can reach github.com, then try again."
+)
+#: GitHub answered, but not with the archive: no such version, or no access.
+#: The network is fine, so the sentence does not send anyone to check it.
+NOT_ON_GITHUB = "GitHub does not have this version of the app. Try again later."
 PIP_TIMEOUT = 900
 COMMIT_FILE = ".pan_commit"
 SOURCE_FILE = ".pan_source"
@@ -295,12 +303,18 @@ def download(owner, repo, commit, target, session=None):
             url, stream=True, timeout=DOWNLOAD_TIMEOUT, allow_redirects=False
         )
     except requests.RequestException as error:
-        raise SelfInstallError(f"GitHub did not answer for {repo}: {error}") from error
+        _logger.warning("[Apps] downloading %s/%s failed: %s", owner, repo, error)
+        raise SelfInstallError(NO_DOWNLOAD) from error
     with response:
         if response.status_code != 200:
-            raise SelfInstallError(
-                f"GitHub has no archive of {owner}/{repo} at {commit[:12]} (HTTP {response.status_code})."
+            _logger.warning(
+                "[Apps] GitHub answered HTTP %s for %s/%s at %s",
+                response.status_code,
+                owner,
+                repo,
+                commit,
             )
+            raise SelfInstallError(NOT_ON_GITHUB)
         size = int(response.headers.get("Content-Length") or 0)
         if size > MAX_DOWNLOAD:
             raise SelfInstallError(f"The archive of {repo} is too large.")

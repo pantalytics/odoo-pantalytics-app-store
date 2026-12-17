@@ -28,7 +28,7 @@ class PanAppsLinkSignIn(models.Model):
         return RedirectWarning(
             _("Connect this Odoo to Pantalytics first."),
             self.env.ref("pan_apps.action_pan_apps_sign_in").id,
-            _("Sign In"),
+            _("Connect"),
             {INSTALL_KEY: install} if install else None,
         )
 

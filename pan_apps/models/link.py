@@ -28,6 +28,7 @@ import json
 import logging
 import os
 import re
+import time
 from urllib.parse import urlsplit
 
 from odoo import _, api, fields, models, release
@@ -54,6 +55,9 @@ DEFAULT_BACK = "/odoo/apps"
 COPY_STAGES = ("staging", "dev")
 #: Context key of a call made for nobody (a cron): no person header.
 NO_PERSON = "pan_apps_no_person"
+#: Context key of the way back from an approval page: a poll answered
+#: `too_soon` waits the platform's floor once and asks again.
+WAIT_ONCE = "pan_apps_wait_once"
 #: Where to connect, for a sentence that sends someone there.
 CONNECT_FIRST = "Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps."
 
@@ -122,6 +126,26 @@ REFUSALS = {
 }
 
 
+#: The pairing poll's answers after which there is nothing left to collect.
+#: Any other answer, or none, keeps the pairing under way.
+FINAL_POLL = ("expired", "unknown", "collected", "bad_request")
+#: The store's refusals that mean this Odoo's key no longer works.
+DEAD = ("revoked", "invalid", "wrong_database")
+#: A 200 without what the route must carry: a web page at the platform's
+#: address, a proxy that mangled the body.
+UNREADABLE = "Pantalytics sent an answer this Odoo cannot read. Try again in a minute."
+#: Any answer this module has no sentence for: the code goes to the log,
+#: never to the screen.
+NOT_NOW = "Pantalytics could not do this right now. Try again in a few minutes."
+#: A second start within the platform's floor (429).
+TOO_MANY = "Too many tries. Wait a minute and try again."
+#: Disconnect when Pantalytics could not be told: done here all the same.
+NOT_ENDED = (
+    "This Odoo is disconnected, but Pantalytics could not be reached and "
+    "still lists it as connected."
+)
+
+
 #: A search is not about one app: its own sentences for these refusals.
 SEARCH_REFUSALS = {
     "busy": "Pantalytics is busy with this Odoo right now. Try again in a minute.",
@@ -130,7 +154,20 @@ SEARCH_REFUSALS = {
 }
 
 
-class StoreRefused(UserError):
+class Refusal(UserError):
+    """A UserError of ours that the screen shows as Odoo's own warning.
+
+    The web client picks the dialog by the exception's class name and knows
+    only Odoo's own (web/static/src/core/errors/error_handlers.js), so a
+    subclass would open the error dialog with a traceback. It falls back to
+    `context["exception_class"]`, which names UserError here."""
+
+    def __init__(self, message):
+        super().__init__(message)
+        self.context = {"exception_class": "odoo.exceptions.UserError"}
+
+
+class StoreRefused(Refusal):
     """The platform refused a store call. `status` is its code, for a
     caller that handles some refusals itself."""
 
@@ -139,16 +176,15 @@ class StoreRefused(UserError):
         self.status = status
 
 
-class NoAnswerInTime(UserError):
+class NoAnswerInTime(Refusal):
     """The request reached Pantalytics but no answer came in time: it may
     be doing what it was asked."""
 
 
 #: What Find More Apps says on an Odoo that is not connected.
-SEARCH_CONNECT = (
-    "Connect this Odoo to Pantalytics first to search the store: "
-    "Sign In under Preferences, tab Pantalytics."
-)
+SEARCH_CONNECT = "Connect this Odoo to Pantalytics to search more apps."
+#: What Find More Apps says to someone who is not an administrator.
+SEARCH_ADMIN = "Ask an administrator to add apps."
 #: The panel's page of Odoo instances: install happens there for now.
 PANEL_PATH = "/admin/instances"
 #: Results one search asks for, the platform's most.
@@ -173,6 +209,9 @@ class PanAppsLink(models.Model):
     #: Who started the pairing under way: the approval's person key is
     #: theirs (res_users.py).
     person_user_id = fields.Many2one("res.users", readonly=True, copy=False)
+    #: Until when the approval page under way can still be approved, as the
+    #: platform said: Connect pressed again opens that page, not a new one.
+    pairing_expires = fields.Datetime(readonly=True, copy=False)
 
     @api.model
     def current(self):
@@ -186,6 +225,21 @@ class PanAppsLink(models.Model):
     def _module_version(self):
         module = self.env["ir.module.module"].sudo().search([("name", "=", "pan_apps")])
         return module.latest_version or ""
+
+    def belongs_here(self):
+        """False when the last signed answer named another database: a
+        restore that got a new database.uuid. The platform refuses every
+        call then (`wrong_database`), and the screens offer Connect."""
+        self.ensure_one()
+        try:
+            named = json.loads(self.entitlement_json or "{}").get("db_uuid")
+        except (ValueError, AttributeError):
+            return True
+        return not named or named == self._db_uuid()
+
+    def is_connected(self):
+        """Connected, and to this database."""
+        return bool(self) and self.status == "active" and self.belongs_here()
 
     @api.model
     def is_copy(self):
@@ -205,9 +259,22 @@ class PanAppsLink(models.Model):
 
     @api.model
     def action_connect(self):
-        """Ask the platform for a pairing and open its approval page."""
+        """Ask the platform for a pairing and open its approval page. One
+        under way and not expired: its page again, so there is only ever
+        one page to approve."""
         self._check_admin()
         link = self.current() or self.sudo().create({})
+        if link.is_connected():
+            # A tab opened before connecting: starting a pairing now would
+            # disconnect an Odoo whose key works.
+            return {"type": "ir.actions.client", "tag": "reload"}
+        if link._pairing_open():
+            self._remember_back()
+            return {
+                "type": "ir.actions.act_url",
+                "url": link.verify_url,
+                "target": "self",
+            }
         start = {
             "db_uuid": self._db_uuid(),
             "odoo_url": self.env["ir.config_parameter"].sudo().get_str("web.base.url"),
@@ -220,12 +287,8 @@ class PanAppsLink(models.Model):
             start["staging"] = True
         code, body = self._call(platform.LINK_PREFIX + "/start", start)
         if code != 200 or body.get("status") != "started":
-            raise UserError(
-                _(
-                    "Pantalytics did not accept the request (HTTP %s). Try again later.",
-                    code,
-                )
-            )
+            _logger.warning("[Apps] pairing start answered HTTP %s: %s", code, body)
+            raise UserError(_(TOO_MANY) if code == 429 else _(NOT_NOW))
         link.sudo().write(
             {
                 "status": "pending",
@@ -234,10 +297,22 @@ class PanAppsLink(models.Model):
                 "device_token": body["device_token"],
                 "last_error": False,
                 "person_user_id": self.env.uid,
+                "pairing_expires": platform.expires(body),
             }
         )
         self._remember_back()
         return {"type": "ir.actions.act_url", "url": link.verify_url, "target": "self"}
+
+    def _pairing_open(self):
+        """A pairing under way whose page can still be approved."""
+        self.ensure_one()
+        return bool(
+            self.status == "pending"
+            and self.verify_url
+            and self.sudo().device_token
+            and self.pairing_expires
+            and self.pairing_expires > fields.Datetime.now()
+        )
 
     @api.model
     def sees_a_copy(self):
@@ -271,23 +346,56 @@ class PanAppsLink(models.Model):
         if self.status != "pending" or not token:
             return False
         code, body = self._call(platform.LINK_PREFIX + "/poll", {"device_token": token})
+        if body.get("status") == "too_soon" and self.env.context.get(WAIT_ONCE):
+            # The way back from the approval page: asked within the
+            # platform's floor of another look. Wait it out once.
+            time.sleep(platform.POLL_FLOOR_SECONDS)
+            code, body = self._call(
+                platform.LINK_PREFIX + "/poll", {"device_token": token}
+            )
         if body.get("status") == "linked" and body.get("key"):
             # The approver is signed in at once: before the first sync, so
             # that sync is already theirs.
             person = self.sudo().person_user_id or self.env.user
             if body.get("person_key"):
-                person._pan_apps_signed_in_as(body, sync=False)
+                person._pan_apps_signed_in_as(body, sync=False, notice=False)
             self.sudo().person_user_id = False
+            # What was asked for is the connection: say that, not the
+            # sign-in that came with it. An install the approval started
+            # (`_pan_after_connect`) says its own line instead.
+            remember_notice(
+                _("Connected"), _("This Odoo is connected to Pantalytics."), "success"
+            )
             self.accept_key(body["key"])
+            name = self.workspace_name()
+            if (
+                name
+                and request
+                and request.session.get(NOTICE_KEY, {}).get("title") == _("Connected")
+            ):
+                remember_notice(
+                    _("Connected"), _("This Odoo is connected to %s.", name), "success"
+                )
             return True
-        if body.get("status") in ("pending", "too_soon"):
+        status = body.get("status")
+        if status not in FINAL_POLL:
+            # Still waiting, or an answer this Odoo cannot read (a gateway
+            # page while Pantalytics deploys): the approval may still be
+            # there to collect, so the pairing stays.
             return False
+        if status == "collected":
+            remember_notice(
+                _("Not connected"),
+                _("The approval did not reach this Odoo. Connect again."),
+                "warning",
+            )
         self.sudo().write(
             {
                 "status": "not_connected",
                 "device_token": False,
                 "user_code": False,
                 "person_user_id": False,
+                "pairing_expires": False,
             }
         )
         return False
@@ -307,7 +415,13 @@ class PanAppsLink(models.Model):
                 "user_code": False,
                 "verify_url": False,
                 "device_token": False,
+                "pairing_expires": False,
                 "valid_until": False,
+                # The new key is this database's: what was signed for the
+                # one before (a restore) must not keep it disconnected
+                # until the next heartbeat.
+                "entitlement_json": False,
+                "staging": False,
                 "last_error": False,
             }
         )
@@ -318,8 +432,12 @@ class PanAppsLink(models.Model):
         return {"status": link.status, "last_error": link.last_error or ""}
 
     def action_disconnect(self):
+        """Forget the key here, after asking Pantalytics to end the pairing
+        (`_end_at_platform`). Pantalytics not reached: disconnected here all
+        the same, and `last_error` says so in one sentence."""
         self.ensure_one()
         self._check_admin()
+        ended = self._end_at_platform()
         self.sudo().write(
             {
                 "status": "not_connected",
@@ -327,10 +445,37 @@ class PanAppsLink(models.Model):
                 "staging": False,
                 "valid_until": False,
                 "entitlement_json": False,
-                "last_error": False,
+                "last_error": False if ended else _(NOT_ENDED),
             }
         )
         return True
+
+    def _end_at_platform(self):
+        """Ask Pantalytics to end this pairing, so the key stops working
+        there too (`link/end`). True when it did, or when there is nothing
+        of this database's to end: no key, the key is already dead there,
+        or it belongs to another database. A neutralized copy whose key the
+        platform never called staging holds production's key: ending it
+        would disconnect production, so it is left alone."""
+        key = self.sudo().key
+        if not key:
+            return True
+        if self.sees_a_copy() and not self.staging:
+            return True
+        try:
+            code, answer = self._call(
+                platform.LINK_END_PATH,
+                {"db_uuid": self._db_uuid()},
+                key=key,
+                timeout=platform.END_TIMEOUT,
+            )
+        except UserError:
+            return False
+        status = answer.get("status") or ("invalid" if code == 401 else "")
+        if (code == 200 and status == "ended") or status in DEAD:
+            return True
+        _logger.warning("[Apps] link/end answered HTTP %s (%r)", code, status)
+        return False
 
     # ---- calls ---------------------------------------------------------
 
@@ -391,7 +536,7 @@ class PanAppsLink(models.Model):
         `person` names a key itself, or is False for no one."""
         self.ensure_one()
         key = self.sudo().key
-        if self.status != "active" or not key:
+        if not self.is_connected() or not key:
             raise UserError(_(CONNECT_FIRST))
         code, answer = self._call(
             path,
@@ -403,12 +548,12 @@ class PanAppsLink(models.Model):
         )
         if code == 200:
             return answer
-        status = answer.get("status") or ""
-        if code == 401:
-            status = "invalid"
+        # The answer's own word first: a 401 for one person's sign-in
+        # (`unknown`) says nothing about this Odoo's key.
+        status = answer.get("status") or ("invalid" if code == 401 else "")
         if status in quiet:
             return None
-        if status in ("revoked", "invalid", "wrong_database"):
+        if status in DEAD:
             self.sudo().write(
                 {"status": "revoked" if status == "revoked" else "invalid"}
             )
@@ -417,16 +562,44 @@ class PanAppsLink(models.Model):
             platform_message
             and isinstance(said, str)
             and said.strip()
-            and status not in ("revoked", "invalid", "wrong_database")
+            and status not in DEAD
             and not (refusals or {}).get(status)
         ):
             raise StoreRefused(said.strip()[:500], status)
-        message = (
-            (refusals or {}).get(status)
-            or REFUSALS.get(status)
-            or _("Pantalytics answered HTTP %s.", code)
-        )
+        message = (refusals or {}).get(status) or REFUSALS.get(status)
+        if not message:
+            _logger.warning("[Apps] %s answered HTTP %s (%r)", path, code, status)
+            message = NOT_NOW
         raise StoreRefused(_(message), status)
+
+    def _keep_refusal(self, error):
+        """Write again what `store_call` wrote for a dead key, after the
+        savepoint or the raise that undid it: Settings then offers Connect
+        at once, not after the daily check. Any other error: nothing."""
+        status = getattr(error, "status", "")
+        if self and status in DEAD:
+            self.sudo().write(
+                {"status": "revoked" if status == "revoked" else "invalid"}
+            )
+        return status in DEAD
+
+    def _refused_notice(self, error):
+        """A screen's answer to a dead key: keep it (`_keep_refusal`), then
+        say so and reload, so the screen shows Not Connected. None when the
+        error is not about the key."""
+        if not self._keep_refusal(error):
+            return None
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("Not connected"),
+                "message": str(error.args[0]),
+                "type": "warning",
+                "sticky": False,
+                "next": {"type": "ir.actions.client", "tag": "reload"},
+            },
+        }
 
     # ---- the open store --------------------------------------------------
 
@@ -436,9 +609,11 @@ class PanAppsLink(models.Model):
         series (Apps > Find More Apps). Returns {"results": [...], "message":
         ""}; a refusal or no answer is the message, never an error, so the
         screen can show it next to the search box."""
-        self._check_admin()
+        if not self.env.su and not self.env.user.has_group("base.group_system"):
+            # Nothing to try again: `final` keeps the screen's Try again off.
+            return {"results": [], "message": _(SEARCH_ADMIN), "final": True}
         link = self.current()
-        if not link or link.status != "active":
+        if not link.is_connected():
             return {"results": [], "message": _(SEARCH_CONNECT), "connect": True}
         if self.is_copy():
             return {"results": [], "message": _(REFUSALS["staging"])}
@@ -457,14 +632,15 @@ class PanAppsLink(models.Model):
                     platform.SEARCH_PATH, ask, method="GET", refusals=SEARCH_REFUSALS
                 )
         except UserError as error:
+            if link._keep_refusal(error):
+                # Not connected any more: the sentence, and Connect beside it.
+                return {"results": [], "message": str(error.args[0]), "connect": True}
             return {"results": [], "message": str(error.args[0])}
         rows = answer.get("results") if isinstance(answer, dict) else None
         if not isinstance(rows, list):
             return {
                 "results": [],
-                "message": _(
-                    "Pantalytics sent an answer this Odoo cannot read. Try again in a minute."
-                ),
+                "message": _(UNREADABLE),
             }
         results = [self._search_result(row) for row in rows if isinstance(row, dict)]
         results = [row for row in results if row["module"]]
@@ -576,13 +752,14 @@ class PanAppsLink(models.Model):
                 }
             )
             return
+        if code == 429 and body.get("status") == "too_soon":
+            # One within the platform's minute (pairing just sent one): no
+            # news, the last answer stands.
+            self.sudo().write({"last_check": now})
+            return
         if code != 200:
-            self.sudo().write(
-                {
-                    "last_check": now,
-                    "last_error": _("Heartbeat failed (HTTP %s).", code),
-                }
-            )
+            _logger.warning("[Apps] heartbeat answered HTTP %s", code)
+            self.sudo().write({"last_check": now, "last_error": _(NOT_NOW)})
             return
         payload = body.get("entitlement") or {}
         if not platform.verify_signature(
@@ -606,9 +783,21 @@ class PanAppsLink(models.Model):
                 }
             )
             return
+        active = payload.get("status") != "revoked"
+        pairing = (
+            {
+                "user_code": False,
+                "verify_url": False,
+                "device_token": False,
+                "pairing_expires": False,
+            }
+            if active
+            else {}
+        )
         self.sudo().write(
             {
-                "status": "revoked" if payload.get("status") == "revoked" else "active",
+                **pairing,
+                "status": "active" if active else "revoked",
                 "staging": bool(payload.get("staging")),
                 "valid_until": platform.naive_utc(payload.get("valid_until")),
                 "entitlement_json": json.dumps(payload, sort_keys=True),

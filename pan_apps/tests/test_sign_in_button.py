@@ -25,7 +25,7 @@ class TestSignInButton(PanAppsCase):
             button()
         message, action, label, context = caught.exception.args
         self.assertEqual(message, "Connect this Odoo to Pantalytics first.")
-        self.assertEqual((action, label), (self.action.id, "Sign In"))
+        self.assertEqual((action, label), (self.action.id, "Connect"))
         return context
 
     def test_activate_signs_in_and_then_installs(self):

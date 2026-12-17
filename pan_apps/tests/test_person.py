@@ -441,8 +441,10 @@ class TestGithubRow(PersonCase):
         self._connect()
         self.assertEqual(self.Link.github_state(), ("connected", False))
         self.assertEqual(self.Link.github_accounts(), ["acme"])
-        with self.assertRaises(UserError):
-            self._settings(self.ann).action_pan_apps_github()
+        # Not the person's doing: a warning line, never Odoo's refusal.
+        action = self._settings(self.ann).action_pan_apps_github()
+        self.assertEqual(action["tag"], "display_notification")
+        self.assertEqual(action["params"]["type"], "warning")
         self._state(github="maybe", github_url=PAGE)
         self.Module._pan_sync()
         self.assertEqual(self.Link.github_state(), ("not_connected", False))

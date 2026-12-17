@@ -9,10 +9,11 @@ The platform is stood in for at `platform.call`, as in test_pan_apps.
 from unittest.mock import patch
 
 from odoo.exceptions import RedirectWarning, UserError
+from odoo.service.model import call_kw
 from odoo.tests import TransactionCase, tagged
 
 from ..models import platform
-from .test_pan_apps import KEY, FakePlatform
+from .test_pan_apps import KEY, FakePlatform, _app
 
 
 def _idea(idea_id, title, **over):
@@ -49,10 +50,22 @@ class IdeasPlatform(FakePlatform):
         if path == platform.IDEAS_LIST_PATH:
             return 200, {"ideas": self.ideas, "voted_this_week_for": self.voted}
         if path == platform.IDEAS_VOTE_PATH:
+            if self.voted is not None:
+                return 409, {"status": "voted_this_week"}
             self.voted = body["idea_id"]
             return 200, {"voted": True, "idea": {"idea_id": body["idea_id"]}}
         if path == platform.IDEAS_PROPOSE_PATH:
-            close = [i for i in self.ideas if "payslip" in body["title"].lower()]
+            # The platform's rule (apps/idea_about.py): an app key from the
+            # store, `new_app` or `odoo_community`, else 422 `about`.
+            keys = {a["key"] for a in self.apps} | {"new_app", "odoo_community"}
+            if body.get("about") not in keys:
+                return 422, {"status": "about"}
+            title = body["title"].strip().casefold()
+            close = [
+                i
+                for i in self.ideas
+                if "payslip" in title or i["title"].strip().casefold() == title
+            ]
             if close and not body["even_if_similar"]:
                 return 200, {"proposed": False, "idea": None, "similar": close}
             new = _idea(
@@ -114,10 +127,34 @@ class TestIdeas(TransactionCase):
         self.Idea.action_open()
         self.assertFalse(self.Idea.search([]))
 
-    def test_not_connected_asks_to_connect(self):
+    def test_not_connected_opens_the_list_that_says_to_connect(self):
         self.env["pan.apps.link"].current().action_disconnect()
+        calls = len(self.platform.calls)
+        action = self.Idea.action_open()
+        self.assertEqual(action["res_model"], "pan.apps.idea")
+        self.assertIn("Connect this Odoo", action["help"])
+        self.assertEqual(len(self.platform.calls), calls)
         with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
+            self.Idea.action_propose()
+
+    def test_no_answer_still_opens_the_list_it_has(self):
+        self.Idea.action_open()
+        self.platform.answers[platform.IDEAS_LIST_PATH] = (502, {})
+        action = self.Idea.action_open()
+        self.assertEqual(action["tag"], "display_notification")
+        self.assertEqual(action["params"]["type"], "warning")
+        self.assertEqual(action["params"]["next"]["res_model"], "pan.apps.idea")
+        self.assertEqual(self.Idea.search([]).mapped("idea_id"), [1])
+
+    def test_reading_the_same_list_again_writes_nothing(self):
+        self.Idea.action_open()
+        Model = type(self.Idea)
+        with patch.object(Model, "write", autospec=True) as write:
             self.Idea.action_open()
+        write.assert_not_called()
+        self.platform.ideas[0]["votes"] = 3
+        self.Idea.action_open()
+        self.assertEqual(self.Idea.search([]).votes, 3)
 
     def test_the_menu_is_for_administrators(self):
         menu = self.env.ref("pan_apps.menu_pan_apps_ideas")
@@ -138,6 +175,20 @@ class TestIdeas(TransactionCase):
         self.assertTrue(idea.voted_for)
         self.assertEqual(action["params"]["type"], "success")
 
+    def test_a_vote_odoo_sends_again_reads_as_counted(self):
+        """Odoo replays a request that met another tab's write: the vote of
+        the first try counted, so the second must not say it was refused."""
+        self.Idea.action_open()
+        idea = self.Idea.search([("idea_id", "=", 1)])
+        idea.action_vote()
+        action = idea.action_vote()
+        self.assertEqual(action["params"]["type"], "success")
+        self.platform.ideas.append(_idea(2, "Helpdesk merge"))
+        self.Idea.action_open()
+        other = self.Idea.search([("idea_id", "=", 2)])
+        with self.assertRaisesRegex(UserError, "already voted this week"):
+            other.action_vote()
+
     def test_a_refused_vote_shows_the_sentence(self):
         self.Idea.action_open()
         idea = self.Idea.search([("idea_id", "=", 1)])
@@ -156,11 +207,16 @@ class TestIdeas(TransactionCase):
     def test_propose_makes_the_idea_and_opens_it(self):
         self.Idea.action_open()
         wizard = self.env["pan.apps.idea.propose"].create(
-            {"title": "Dutch payroll export", "problem": "For the accountant."}
+            {
+                "about": "new_app",
+                "title": "Dutch payroll export",
+                "problem": "For the accountant.",
+            }
         )
         action = wizard.action_propose()
         _m, path, body, _k = self.platform.calls[-2]
         self.assertEqual(path, platform.IDEAS_PROPOSE_PATH)
+        self.assertEqual(body["about"], "new_app")
         self.assertEqual(body["login"], self.env.user.login)
         self.assertFalse(body["even_if_similar"])
         new = self.Idea.browse(action["res_id"])
@@ -170,7 +226,11 @@ class TestIdeas(TransactionCase):
     def test_a_close_idea_is_shown_and_asked_about_before_anything_is_made(self):
         self.Idea.action_open()
         wizard = self.env["pan.apps.idea.propose"].create(
-            {"title": "Payslips for part timers", "problem": "Ours."}
+            {
+                "about": "odoo_community",
+                "title": "Payslips for part timers",
+                "problem": "Ours.",
+            }
         )
         action = wizard.action_propose()
         self.assertEqual(
@@ -184,6 +244,20 @@ class TestIdeas(TransactionCase):
         self.assertEqual(len(self.platform.ideas), 2)
         self.assertEqual(self.Idea.browse(action["res_id"]).idea_id, 2)
 
+    def test_a_proposal_odoo_sends_again_opens_the_idea_it_made(self):
+        self.Idea.action_open()
+        values = {
+            "about": "new_app",
+            "title": "Dutch payroll export",
+            "problem": "For the accountant.",
+        }
+        Propose = self.env["pan.apps.idea.propose"]
+        first = Propose.create(values).action_propose()
+        again = Propose.create(values).action_propose()
+        self.assertEqual(again["res_model"], "pan.apps.idea")
+        self.assertEqual(again["res_id"], first["res_id"])
+        self.assertEqual(len(self.platform.ideas), 2)
+
     def _last_propose(self):
         return [
             b
@@ -194,10 +268,43 @@ class TestIdeas(TransactionCase):
     def test_a_refused_proposal_shows_the_sentence(self):
         self.platform.answers[platform.IDEAS_PROPOSE_PATH] = (422, {"status": "title"})
         wizard = self.env["pan.apps.idea.propose"].create(
-            {"title": "Pay", "problem": "x"}
+            {"about": "new_app", "title": "Pay", "problem": "x"}
         )
         with self.assertRaisesRegex(UserError, "5 to 120 characters"):
             wizard.action_propose()
+        for status, code, sentence in (
+            ("about", 422, "what the idea is about"),
+            ("steward_unconfigured", 503, "not open yet"),
+        ):
+            self.platform.answers[platform.IDEAS_PROPOSE_PATH] = (
+                code,
+                {"status": status},
+            )
+            with self.assertRaisesRegex(UserError, sentence):
+                wizard.action_propose()
+
+    def test_about_offers_our_apps_then_a_new_app_and_odoo(self):
+        self.platform.apps = [_app()]
+        self.env["ir.module.module"]._pan_sync()
+        Propose = self.env["pan.apps.idea.propose"]
+        keys = [key for key, _label in Propose._about_choices()]
+        self.assertIn("style_pro", keys)
+        self.assertEqual(keys[-2:], ["new_app", "odoo_community"])
+        self.Idea.action_open()
+        wizard = Propose.create(
+            {"about": "style_pro", "title": "Darker sidebar", "problem": "Too bright."}
+        )
+        wizard.action_propose()
+        self.assertEqual(self._last_propose()["about"], "style_pro")
+
+    def test_the_header_buttons_work_as_buttons(self):
+        """A list header button sends the selection as `ids`, like Odoo's
+        call_button: Propose must take it."""
+        action = call_kw(self.Idea, "action_propose", [[]], {})
+        self.assertEqual(action["res_model"], "pan.apps.idea.propose")
+        self.Idea.action_open()
+        action = call_kw(self.Idea, "action_refresh", [[]], {})
+        self.assertEqual(action["tag"], "reload")
 
     # --- a copy ---
 
