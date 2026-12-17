@@ -111,6 +111,9 @@ from .link import Refusal
 _logger = logging.getLogger(__name__)
 
 HOSTED_PARAM = "pan_apps.hosted"
+#: How long an install waits for a running scheduled action before it
+#: tries again at the next run (`_pan_refuse_when_busy`, #36).
+BUSY_WAIT = "30s"
 USAGE_PARAM = "pan_apps.anonymous_usage"
 USAGE_ID_PARAM = "pan_apps.anonymous_id"
 FAILED_UPDATE_PARAM = "pan_apps.failed_update.%s"
@@ -590,7 +593,12 @@ class IrModuleModule(models.Model):
     @api.model
     def _pan_refuse_when_busy(self, exclude=()):
         """As Odoo before a module operation: none other pending, and no
-        scheduled action running (an install may rewrite its row)."""
+        scheduled action running (an install may rewrite its row).
+
+        A running scheduled action is waited for, up to `BUSY_WAIT`, rather
+        than refused at once (#36): the rows already locked keep their
+        actions from starting meanwhile, so a short action that runs every
+        minute (Mail Pro's fetch) cannot keep an install waiting for ever."""
         others = self._pan_other_operations(exclude)
         if others:
             _logger.info("[Apps] waiting for module operations: %s", others[:5])
@@ -600,9 +608,14 @@ class IrModuleModule(models.Model):
                     "It tries again on its own in a minute."
                 )
             )
+        cr = self.env.cr
+        cr.execute("SHOW lock_timeout")
+        (before,) = cr.fetchone()
         try:
-            with self.env.cr.savepoint():
-                self.env.cr.execute("SELECT id FROM ir_cron FOR UPDATE NOWAIT")
+            with cr.savepoint():
+                cr.execute("SET LOCAL lock_timeout = %s", [BUSY_WAIT])
+                cr.execute("SELECT id FROM ir_cron FOR UPDATE")
+                cr.execute("SET LOCAL lock_timeout = %s", [before])
         except psycopg2.OperationalError as error:
             raise Busy(
                 _(
