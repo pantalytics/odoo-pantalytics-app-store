@@ -55,6 +55,8 @@ class FakePlatform:
         # The platform hosts this Odoo, unless a test says otherwise.
         self.hosted = True
         self.staging = False
+        #: The workspace pan_apps' own signed answer names, when set.
+        self.workspace_name = None
         self.answers = {}
 
     def entitlement(self, db_uuid):
@@ -65,6 +67,8 @@ class FakePlatform:
             "staging": self.staging,
             "valid_until": "2099-01-01T00:00:00+00:00",
         }
+        if self.workspace_name is not None:
+            payload["workspace_name"] = self.workspace_name
         signature = base64.b64encode(
             self.private.sign(platform.canonical_json(payload))
         ).decode()
@@ -74,7 +78,10 @@ class FakePlatform:
         self.calls.append((method, path, body, key))
         self.persons.append(person)
         if path in self.answers:
-            return self.answers[path]
+            answer = self.answers[path]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
         if path == platform.HEARTBEAT_PATH:
             return 200, self.entitlement(body["db_uuid"])
         if path == platform.STATE_PATH:
@@ -83,6 +90,8 @@ class FakePlatform:
                 "auto_update": self.auto_update,
                 "hosted": self.hosted,
             }
+        if path == platform.LINK_END_PATH:
+            return 200, {"status": "ended"}
         if path == platform.CATALOG_PATH:
             return 200, {"apps": self.apps, "listings": {}}
         if path == platform.LINK_PREFIX + "/start":
@@ -347,9 +356,19 @@ class TestPanApps(PanAppsCase):
         # A paid app: a free one installs itself (test_self_install).
         self.platform.apps = [_app(paid=True)]
         self.Module._cron_sync()
-        action = self._record().button_immediate_install()
+        Link = type(self.Link)
+        connect, backs = Link.action_connect, []
+
+        def remember(link):
+            backs.append(link.env.context.get("pan_apps_back"))
+            return connect(link)
+
+        with patch.object(Link, "action_connect", remember):
+            action = self._record().button_immediate_install()
         self.assertEqual(action["type"], "ir.actions.act_url")
         self.assertIn("code=ABCD-1234", action["url"])
+        # back on the app's own page after the approval, where it installs
+        self.assertEqual(backs, [f"/odoo/apps/{self._record().id}"])
         self.assertNotIn(platform.INSTALL_PATH, self.platform.paths())
         # the person approves; the key comes back and the install runs
         self.Link.accept_key(KEY)

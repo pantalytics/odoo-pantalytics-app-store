@@ -140,10 +140,10 @@ class PanAppsLink(models.Model):
     def entitlement(self, code):
         """The signed entitlement of app `code` as a dict, or None: never
         answered, refused, past its `valid_until`, or this Odoo is not
-        connected. On a copy (`is_copy`) the answer says `staging: true`,
+        connected, or the answer names another database. On a copy (`is_copy`) the answer says `staging: true`,
         also when the platform did not know it was one."""
         link = self.current()
-        if not link or link.status != "active":
+        if not link.is_connected():
             return None
         row = self.env["pan.apps.entitlement"].sudo().search([("code", "=", code)])
         if not row.entitlement_json:
@@ -151,6 +151,10 @@ class PanAppsLink(models.Model):
         if row.valid_until and row.valid_until < fields.Datetime.now():
             return None
         payload = json.loads(row.entitlement_json)
+        if payload.get("db_uuid") != self._db_uuid():
+            # A restore that got a new database.uuid: that answer was for
+            # the database it came from.
+            return None
         if self.is_copy():
             payload["staging"] = True
         return payload
@@ -161,7 +165,7 @@ class PanAppsLink(models.Model):
         names it: ours, or that of another app here (one Odoo has one
         workspace). "" when none does."""
         link = self.current()
-        if not link or link.status != "active":
+        if not link.is_connected():
             return ""
         rows = self.env["pan.apps.entitlement"].sudo().search([])
         for signed in (link.entitlement_json, *rows.mapped("entitlement_json")):
@@ -190,6 +194,22 @@ class PanAppsLink(models.Model):
             self.env["pan.apps.entitlement"].sudo()._take(
                 list(sent["apps"]), answer.get("apps"), sent["db_uuid"]
             )
+
+    @api.model
+    def accept_key(self, key):
+        # A new key is this database's: the carried apps' answers signed
+        # for another database (a restore) must not stand until the next
+        # heartbeat.
+        if isinstance(key, str) and key.startswith("mp_"):
+            here = self._db_uuid()
+            for row in self.env["pan.apps.entitlement"].sudo().search([]):
+                try:
+                    named = json.loads(row.entitlement_json or "{}").get("db_uuid")
+                except (ValueError, AttributeError):
+                    named = None
+                if named and named != here:
+                    row.write({"entitlement_json": False, "valid_until": False})
+        return super().accept_key(key)
 
     def action_disconnect(self):
         result = super().action_disconnect()

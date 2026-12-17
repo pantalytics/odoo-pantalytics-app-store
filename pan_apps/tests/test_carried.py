@@ -136,6 +136,19 @@ class TestCarried(test_pan_apps.PanAppsCase):
         self.assertEqual(self.Link.app_status("mail_pro"), "owned_elsewhere")
         self.assertIsNone(self.Link.entitlement("mail_pro"))
 
+    def test_a_restored_database_reads_no_entitlement_and_no_workspace(self):
+        """A restore that got a new database.uuid and was not neutralized:
+        the answers it carries are the other database's."""
+        self.sections = {"mail_pro": SECTION}
+        self.apps = {"mail_pro": self._signed(self._mail_pro(workspace_name="Acme"))}
+        self._heartbeat()
+        self.assertTrue(self.Link.entitlement("mail_pro"))
+        self.assertEqual(self.Link.workspace_name(), "Acme")
+        self.params.set_param("database.uuid", "restored-elsewhere")
+        self.assertFalse(self.Link.is_copy())
+        self.assertIsNone(self.Link.entitlement("mail_pro"))
+        self.assertEqual(self.Link.workspace_name(), "")
+
     def test_an_expired_entitlement_is_not_read(self):
         self.sections = {"mail_pro": SECTION}
         past = fields.Datetime.now() - timedelta(days=1)
