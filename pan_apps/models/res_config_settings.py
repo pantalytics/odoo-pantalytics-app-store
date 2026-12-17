@@ -22,6 +22,7 @@ Pantalytics Account is under Preferences, tab Pantalytics (res_users.py).
 from odoo import _, api, fields, models
 
 from . import platform
+from .link import remember_notice
 
 PARAM = "pan_apps.auto_update"
 USAGE_PARAM = "pan_apps.anonymous_usage"
@@ -35,12 +36,18 @@ class ResConfigSettings(models.TransientModel):
     pan_apps_connected = fields.Boolean(compute="_compute_pan_apps_link")
     pan_apps_workspace = fields.Char("Pantalytics", compute="_compute_pan_apps_link")
     pan_apps_github = fields.Char("GitHub", compute="_compute_pan_apps_link")
+    pan_apps_github_shown = fields.Boolean(compute="_compute_pan_apps_link")
     pan_apps_copy = fields.Boolean(compute="_compute_pan_apps_link")
 
     @api.depends("company_id")
     def _compute_pan_apps_link(self):
         Link = self.env["pan.apps.link"]
-        connected = Link.current().status == "active"
+        connected = Link.current().is_connected()
+        # Only once connected, and only where the platform adds
+        # repositories (as Add from GitHub): before that the row has nothing
+        # of its own to offer, and a second way to connect reads as a
+        # second thing to do.
+        github_shown = connected and Link.repo_add_state() == "on"
         workspace = (
             Link.workspace_name() or _("Connected") if connected else _("Not Connected")
         )
@@ -48,6 +55,7 @@ class ResConfigSettings(models.TransientModel):
             settings.pan_apps_connected = connected
             settings.pan_apps_workspace = workspace
             settings.pan_apps_github = Link.github_status()
+            settings.pan_apps_github_shown = github_shown
             settings.pan_apps_copy = Link.is_copy()
 
     @api.model
@@ -85,6 +93,16 @@ class ResConfigSettings(models.TransientModel):
         ):
             return {"type": "ir.actions.client", "tag": "reload"}
         return self.env["pan.apps.link"].action_connect()
+
+    def action_pan_apps_disconnect(self):
+        """The Pantalytics row, connected: after the confirmation. When
+        Pantalytics could not be told, the one sentence why, on the screen
+        the reload brings (a notification before a full reload is lost)."""
+        link = self.env["pan.apps.link"].current()
+        link.action_disconnect()
+        if link.last_error:
+            remember_notice(_("Disconnected"), link.last_error, "warning")
+        return {"type": "ir.actions.client", "tag": "reload"}
 
     def action_pan_apps_github(self):
         """The GitHub row."""

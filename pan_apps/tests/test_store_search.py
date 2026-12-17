@@ -65,10 +65,13 @@ class SearchPlatform(FakePlatform):
         self.install_answer = {"status": "ok", "installing": True}
         # How the host's install goes (the status route).
         self.status_answer = (200, {"state": "attaching", "reason": ""})
+        # The plan's name; the platform sends the technical name when its
+        # index has none.
+        self.plan_name = "Job Queue"
 
     def plan(self, module):
         return {
-            "result": _result(module, "Job Queue"),
+            "result": _result(module, self.plan_name),
             "plan": {
                 "ok": True,
                 "install": [module],
@@ -209,7 +212,11 @@ class TestStoreSearch(PanAppsCase):
         for code, answer, sentence in (
             (429, {"status": "too_soon"}, REFUSALS["too_soon"]),
             (403, {"status": "staging"}, REFUSALS["staging"]),
-            (500, {}, "Pantalytics answered HTTP 500."),
+            (
+                500,
+                {},
+                "Pantalytics could not do this right now. Try again in a few minutes.",
+            ),
         ):
             self.platform.answers[platform.SEARCH_PATH] = (code, answer)
             got = self.Link.search_store("queue")
@@ -221,8 +228,10 @@ class TestStoreSearch(PanAppsCase):
         self.platform.answers[platform.SEARCH_PATH] = (401, {})
         got = self.Link.search_store("queue")
         self.assertEqual(got["message"], REFUSALS["invalid"])
-        # As for every store call: the refusal is undone with the call.
-        self.assertEqual(link.status, "active")
+        # The key is dead: Settings offers Connect at once, and so does
+        # this screen.
+        self.assertTrue(got["connect"])
+        self.assertEqual(link.status, "invalid")
 
     def test_no_answer_is_a_sentence(self):
         self._connect()
@@ -249,8 +258,11 @@ class TestStoreSearch(PanAppsCase):
                 "groups_id": [(6, 0, [self.env.ref("base.group_user").id])],
             }
         )
-        with self.assertRaises(AccessError):
-            self.Link.with_user(user).search_store("queue")
+        self._connect()
+        answer = self.Link.with_user(user).search_store("queue")
+        self.assertEqual(answer["message"], "Ask an administrator to add apps.")
+        self.assertTrue(answer["final"])  # no Try again
+        self.assertNotIn(platform.SEARCH_PATH, self.platform.paths())
 
     def test_the_screen_is_in_the_backend_bundle(self):
         bundle = self.env["ir.qweb"]._get_asset_bundle("web.assets_backend", css=False)
@@ -404,7 +416,11 @@ class TestStoreInstall(PanAppsCase):
             (409, {"status": "busy"}, STORE_REFUSALS["busy"]),
             (502, {"status": "host_error"}, REFUSALS["host_error"]),
             (502, {"status": "host_refused"}, REFUSALS["host_refused"]),
-            (500, {}, "Pantalytics answered HTTP 500."),
+            (
+                500,
+                {},
+                "Pantalytics could not do this right now. Try again in a few minutes.",
+            ),
         )
         for code, answer, sentence in cases:
             if answer.get("status") in REPLAN:
@@ -542,6 +558,8 @@ class TestStoreSearchTour(HttpCase):
 
     def test_install_from_find_more_apps(self):
         self.platform.can_install = True
+        # The dialog says the name the row showed, not the plan's module name.
+        self.platform.plan_name = "queue_job"
         self.start_tour("/odoo/find-apps", "pan_apps_store_install", login="admin")
         self.assertIn(
             (

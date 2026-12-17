@@ -124,7 +124,27 @@ class IrModuleModule(models.Model):
         Module = self.sudo()
         records = Module.search([("name", "in", list(listings))])
         for record in records:
-            record.write(self._pan_listing_vals(listings[record.name]))
+            record._pan_write_changed(self._pan_listing_vals(listings[record.name]))
+
+    def _pan_write_changed(self, vals):
+        """Write only the values that differ from what the row holds.
+
+        The store sync runs hourly, and every minute while something
+        installs, on the module rows an upgrade also writes. A host that
+        runs `-u` next to the live crons (CloudPepper) aborts the upgrade
+        on a row a cron updated meanwhile ("could not serialize access"),
+        so an answer that changed nothing must update nothing."""
+        self.ensure_one()
+        changed = {}
+        for name, value in vals.items():
+            field = self._fields[name]
+            new = field.convert_to_cache(value, self)
+            old = field.convert_to_cache(self[name], self)
+            if new != old:
+                changed[name] = value
+        if changed:
+            self.write(changed)
+        return changed
 
     # ---- the page --------------------------------------------------------
 

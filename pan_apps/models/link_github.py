@@ -24,7 +24,6 @@ platform refuses with `not_hosted` turns it off.
 """
 
 from odoo import _, api, models
-from odoo.exceptions import UserError
 
 GITHUB_STATES = ("connected", "not_connected")
 GITHUB_PARAM = "pan_apps.github"
@@ -138,7 +137,7 @@ class PanAppsLinkGithub(models.Model):
         github_state), or the platform's off code. A platform that never
         said (no `repo_add` in its answer) leaves it on."""
         link = self.current()
-        if not link or link.status != "active":
+        if not link.is_connected():
             return "not_connected"
         value = self.env["ir.config_parameter"].sudo().get_param(REPO_ADD_PARAM)
         return _repo_add_code(value) if value else REPO_ADD_ON
@@ -160,7 +159,7 @@ class PanAppsLinkGithub(models.Model):
         params = self.env["ir.config_parameter"].sudo()
         state = params.get_param(GITHUB_PARAM)
         url = params.get_param(GITHUB_URL_PARAM)
-        if not link or link.status != "active" or state not in GITHUB_STATES:
+        if not link.is_connected() or state not in GITHUB_STATES:
             return "not_connected", False
         return state, url or False
 
@@ -186,7 +185,7 @@ class PanAppsLinkGithub(models.Model):
         a new tab. Not connected to Pantalytics yet: that first."""
         self._check_admin()
         link = self.current()
-        if not link or link.status != "active":
+        if not link.is_connected():
             return self.action_connect()
         _state, url = self.github_state()
         if not url:
@@ -194,9 +193,15 @@ class PanAppsLinkGithub(models.Model):
             self.env["ir.module.module"]._pan_sync_guarded()
             _state, url = self.github_state()
         if not url:
-            raise UserError(
-                _(
-                    "Pantalytics did not say where to connect GitHub. Try again in a minute."
-                )
-            )
+            # Not the person's doing: a line on the page, not a refusal.
+            return {
+                "type": "ir.actions.client",
+                "tag": "display_notification",
+                "params": {
+                    "title": _("GitHub is not ready yet"),
+                    "message": _("Pantalytics did not answer. Try again in a minute."),
+                    "type": "warning",
+                    "sticky": False,
+                },
+            }
         return {"type": "ir.actions.act_url", "url": url, "target": "new"}

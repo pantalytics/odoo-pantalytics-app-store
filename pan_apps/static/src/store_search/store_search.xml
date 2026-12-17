@@ -17,22 +17,21 @@
                     <span t-if="state.loading" class="input-group-text"><i class="fa fa-circle-o-notch fa-spin" aria-hidden="true"/></span>
                 </div>
                 <p t-if="showPanelHint" class="text-muted small mb-3 o_pan_store_panel_hint">
-                    <a t-if="state.panelUrl" t-att-href="state.panelUrl" target="_blank" rel="noopener noreferrer">Install from the Pantalytics panel.</a>
-                    <t t-else="">Install from the Pantalytics panel.</t>
+                    To install, open this Odoo in your <a t-if="state.panelUrl" t-att-href="state.panelUrl" target="_blank" rel="noopener noreferrer">Pantalytics account</a><t t-else="">Pantalytics account</t>.
                 </p>
                 <div t-if="state.message" class="alert alert-warning o_pan_store_message" role="alert">
                     <t t-esc="state.message"/>
-                    <button t-if="state.connect" type="button" class="btn btn-link p-0 ms-2 align-baseline" t-on-click="openPreferences">Sign In</button>
-                    <button t-else="" type="button" class="btn btn-link p-0 ms-2 align-baseline o_pan_store_retry" t-on-click="() => this.search()">Try again</button>
+                    <button t-if="state.connect" type="button" class="btn btn-link p-0 ms-2 align-baseline" t-on-click="connect">Connect</button>
+                    <button t-elif="!state.final" type="button" class="btn btn-link p-0 ms-2 align-baseline o_pan_store_retry" t-on-click="() => this.search()">Try again</button>
                 </div>
-                <p t-elif="state.searched and !state.loading and !state.results.length" class="text-muted o_pan_store_empty">
+                <p t-elif="state.searched and state.searchedFor and !state.loading and !state.results.length" class="text-muted o_pan_store_empty">
                     No apps match your search.
                 </p>
                 <div class="list-group" t-att-aria-busy="state.loading ? 'true' : 'false'">
                     <div t-foreach="state.results" t-as="app" t-key="app.module" class="list-group-item o_pan_store_result">
                         <div class="d-flex flex-wrap align-items-baseline gap-2">
                             <strong class="o_pan_store_name" t-esc="app.name"/>
-                            <code class="small" t-esc="app.module"/>
+                            <code t-if="env.debug" class="small" t-esc="app.module"/>
                             <span t-if="app.label" t-attf-class="badge {{ labelClass(app.label) }}" t-esc="app.label"/>
                             <span t-if="app.recommended" class="badge text-bg-light border">Recommended</span>
                             <span t-if="app.installed" class="badge bg-success-subtle text-success-emphasis o_pan_store_installed"><i class="fa fa-check me-1" aria-hidden="true"/>Installed</span>
@@ -89,10 +88,10 @@
                 <div t-if="props.notice" class="alert alert-info o_pan_store_notice" role="status" t-esc="props.notice"/>
                 <p>
                     <strong t-esc="name"/>
-                    <code class="ms-2 small" t-esc="props.plan.module"/>
+                    <code t-if="env.debug" class="ms-2 small" t-esc="props.plan.module"/>
                 </p>
                 <t t-set="plan" t-value="props.plan.plan"/>
-                <div t-if="props.plan.adds.length" class="mb-3 o_pan_store_adds">
+                <div t-if="env.debug and props.plan.adds.length" class="mb-3 o_pan_store_adds">
                     <div class="fw-bold">Repositories added to this Odoo</div>
                     <ul class="mb-0">
                         <li t-foreach="props.plan.adds" t-as="add" t-key="add_index">
@@ -102,21 +101,22 @@
                         </li>
                     </ul>
                 </div>
-                <div t-if="plan.install.length" class="mb-3 o_pan_store_modules">
+                <div t-if="env.debug and plan.install.length" class="mb-3 o_pan_store_modules">
                     <div class="fw-bold">Modules Odoo installs</div>
                     <div class="d-flex flex-wrap gap-1">
                         <code t-foreach="plan.install" t-as="mod" t-key="mod_index" class="border rounded px-1" t-esc="mod"/>
                     </div>
                 </div>
-                <div t-if="plan.unverified.length" class="mb-3 small text-muted o_pan_store_unverified">
+                <div t-if="env.debug and plan.unverified.length" class="mb-3 small text-muted o_pan_store_unverified">
                     Not checked: <t t-esc="plan.unverified.join(', ')"/>.
                     <t t-if="plan.note" t-esc="plan.note"/>
                 </div>
                 <div t-if="blocked" class="alert alert-warning o_pan_store_blocked" role="alert">
                     <div class="fw-bold">This app cannot be installed on this Odoo.</div>
                     <div t-if="plan.enterprise.length">This app needs Odoo Enterprise, which this Odoo does not have.</div>
-                    <div t-if="plan.missing.length">No source offers a module it needs: <t t-esc="plan.missing.join(', ')"/>.</div>
-                    <div t-if="plan.conflicts.length">More than one repository offers a module it needs: <t t-esc="plan.conflicts.join(', ')"/>.</div>
+                    <div t-if="plan.missing.length or plan.conflicts.length">Part of this app is not available for this Odoo.</div>
+                    <div t-if="env.debug and plan.missing.length" class="small o_pan_store_missing">No source offers: <t t-esc="plan.missing.join(', ')"/>.</div>
+                    <div t-if="env.debug and plan.conflicts.length" class="small o_pan_store_conflicts">Offered by more than one repository: <t t-esc="plan.conflicts.join(', ')"/>.</div>
                     <div t-if="props.plan.paid">This is a paid app. After buying it, install it from the Pantalytics panel.</div>
                     <div t-elif="!props.canInstall">Install from the Pantalytics panel.</div>
                     <div t-elif="!blockers and !plan.note">Pantalytics cannot install this app on this Odoo.</div>

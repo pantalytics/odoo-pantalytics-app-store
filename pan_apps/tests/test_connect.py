@@ -116,6 +116,27 @@ class TestConnect(PanAppsCase):
             PanAppsReturn.pantalytics_return.__wrapped__(PanAppsReturn())
         self.assertEqual(redirects, ["/odoo/mail", "/odoo/apps"])
 
+    def test_find_more_apps_connects_at_once_and_comes_back(self):
+        """Connect on Find More Apps opens the approval page, as Activate on
+        a paid app does, never the Preferences dialog, and the way back
+        lands on Find More Apps again."""
+        from pathlib import Path
+
+        from odoo.modules.module import get_module_path
+
+        static = Path(get_module_path("pan_apps")) / "static/src/store_search"
+        script = (static / "store_search.js").read_text()
+        self.assertIn('"pan.apps.link", "action_sign_in"', script)
+        self.assertNotIn("action_pan_apps_preferences", script)
+        self.assertIn(
+            't-on-click="connect">Connect<', (static / "store_search.xml").read_text()
+        )
+        path = self.env.ref("pan_apps.action_pan_apps_store_search").path
+        self.assertIn(f'STORE_SEARCH_PATH = "/odoo/{path}"', script)
+        action = self.Link.with_context(pan_apps_back=f"/odoo/{path}").action_sign_in()
+        self.assertEqual(action["type"], "ir.actions.act_url")
+        self.assertEqual(self.session[link_module.CONNECT_BACK_KEY], f"/odoo/{path}")
+
     # --- the line the approval leaves for the screen it lands on ---
 
     def _activate_then_approve(self):
