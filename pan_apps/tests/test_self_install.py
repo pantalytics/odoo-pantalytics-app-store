@@ -909,7 +909,8 @@ class TestSelfInstall(PanAppsCase):
         self._activate(record)
         self.assertEqual(self.installs, [])
         self.assertEqual(record.pan_store_state, "installing")
-        self.assertIn("another module operation", record.pan_store_error)
+        self.assertIn("busy installing or updating another app", record.pan_store_error)
+        self.assertNotIn(other.name, record.pan_store_error)
         other.state = "uninstalled"
         self.Module._cron_sync()
         self.assertEqual(self.installs, [["pan_style_pro_test"]])

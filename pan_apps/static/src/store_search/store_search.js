@@ -15,9 +15,12 @@ import {
     proxy,
     signal,
     t,
+    usePlugin,
     useProps,
 } from "@odoo/owl";
+import { QUERY_KEY } from "@pan_apps/apps_kanban/installing_poll";
 import { browser } from "@web/core/browser/browser";
+import { DebugModePlugin } from "@web/core/debug_mode_plugin";
 import { Dialog, dialogProps } from "@web/core/dialog/dialog";
 import { _t } from "@web/core/l10n/translation";
 import { ConnectionLostError } from "@web/core/network/rpc";
@@ -43,6 +46,9 @@ export const UNSURE_MS = 2 * 60 * 1000;
 // The name of the app this Odoo just installed itself, across the reload
 // that follows, for the screen to say so once it is back.
 export const INSTALLED_KEY = "pan_apps.store_installed";
+// This screen's own address (apps_menu.xml, `path`), for the way back from
+// the approval page.
+export const STORE_SEARCH_PATH = "/odoo/find-apps";
 
 function errorText(error) {
     return error?.data?.message || error?.message || _t("Something went wrong. Try again.");
@@ -67,6 +73,9 @@ export class StoreInstallDialog extends Component {
     static components = { Dialog: LockableDialog };
     props = useProps({
         plan: t.object(),
+        // The name the row showed: the plan may carry only the module's
+        // technical name.
+        appName: t.string().optional(),
         // Can this Odoo install from this screen at all (the search's word).
         canInstall: t.boolean(),
         // A sentence to show first: why the plan is shown again.
@@ -75,6 +84,8 @@ export class StoreInstallDialog extends Component {
         onReplan: t.function(),
         close: t.function(),
     });
+    // Repositories and technical names only in developer mode.
+    debugMode = usePlugin(DebugModePlugin);
 
     setup() {
         this.orm = useService("orm");
@@ -93,7 +104,7 @@ export class StoreInstallDialog extends Component {
     }
 
     get name() {
-        return this.props.plan.result?.name || this.props.plan.module;
+        return this.props.appName || this.props.plan.result?.name || this.props.plan.module;
     }
 
     get title() {
@@ -206,18 +217,27 @@ export class StoreSearch extends Component {
     static template = "pan_apps.StoreSearch";
     static components = { Layout };
     props = useProps({ ...standardActionServiceProps });
+    debugMode = usePlugin(DebugModePlugin);
 
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
         this.notification = useService("notification");
+        // What Apps was searched for, or what was typed here before Connect
+        // left for the approval page: read once.
+        const carried = browser.sessionStorage.getItem(QUERY_KEY) || "";
+        browser.sessionStorage.removeItem(QUERY_KEY);
         this.state = proxy({
-            query: "",
+            query: carried,
             results: [],
             message: "",
             connect: false,
+            final: false,
             loading: false,
             searched: false,
+            // The words of the search that answered: "no match" only
+            // means something once something was typed.
+            searchedFor: "",
             panelUrl: "",
             canInstall: false,
             // module: "planning" | "installing" | "waiting"
@@ -258,10 +278,16 @@ export class StoreSearch extends Component {
         return { controlPanel: {} };
     }
 
-    // The page-level hint: only once a search answered, without an error,
-    // that this screen does not install.
+    // The page-level hint: only above results, once a search answered,
+    // without an error, that this screen does not install. Above nothing it
+    // is the only line on screen, about installing nothing.
     get showPanelHint() {
-        return this.state.searched && !this.state.canInstall && !this.state.message;
+        return (
+            this.state.searched &&
+            this.state.results.length > 0 &&
+            !this.state.canInstall &&
+            !this.state.message
+        );
     }
 
     sayInstalled() {
@@ -299,11 +325,13 @@ export class StoreSearch extends Component {
             loading: true,
             message: "",
             connect: false,
+            final: false,
             announce: _t("Searching"),
         });
+        const query = this.state.query;
         let answer;
         try {
-            answer = await this.orm.call("pan.apps.link", "search_store", [this.state.query]);
+            answer = await this.orm.call("pan.apps.link", "search_store", [query]);
         } catch (error) {
             answer = { results: [], message: errorText(error) };
         }
@@ -315,11 +343,13 @@ export class StoreSearch extends Component {
             results,
             message: answer.message || "",
             connect: Boolean(answer.connect),
+            final: Boolean(answer.final),
             panelUrl: answer.panel_url || this.state.panelUrl,
             // A refused search says nothing about installing here.
             canInstall: answer.message ? this.state.canInstall : Boolean(answer.can_install),
             loading: false,
             searched: true,
+            searchedFor: query.trim(),
             announce:
                 answer.message ||
                 (results.length === 1
@@ -420,6 +450,7 @@ export class StoreSearch extends Component {
             StoreInstallDialog,
             {
                 plan,
+                appName: app.name,
                 canInstall: this.state.canInstall,
                 notice,
                 onInstalled: (name, message, options) =>
@@ -529,10 +560,14 @@ export class StoreSearch extends Component {
         this.polls[module] = setTimeout(poll, POLL_MS);
     }
 
-    // Not connected: Sign In under Preferences, tab Pantalytics, pairs
-    // this Odoo (res_users.py).
-    async openPreferences() {
-        const action = await this.orm.call("res.users", "action_pan_apps_preferences", []);
+    // Not connected: the approval page at once, as Activate on a paid app
+    // does, and back on this screen afterwards (link.py, `pan_apps_back`).
+    async connect() {
+        // Back from the approval page, the search is where it was.
+        browser.sessionStorage.setItem(QUERY_KEY, this.state.query);
+        const action = await this.orm.call("pan.apps.link", "action_sign_in", [], {
+            context: { pan_apps_back: STORE_SEARCH_PATH },
+        });
         this.action.doAction(action);
     }
 

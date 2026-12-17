@@ -27,9 +27,9 @@ registry.category("web_tour.tours").add("pan_apps_store_install", {
             trigger: ".o_pan_store_result:contains(Job Queue) .o_pan_store_install_button",
             run: "click",
         },
-        { trigger: ".modal .o_pan_store_adds:contains(OCA/queue):contains(19.0)" },
         { trigger: ".modal-title:contains(Install Job Queue)" },
-        { trigger: ".modal .o_pan_store_modules:contains(queue_job)" },
+        // Repositories and technical names only in developer mode.
+        { trigger: ".modal:not(:has(.o_pan_store_adds)):not(:has(.o_pan_store_modules))" },
         { trigger: ".modal .o_pan_store_unreviewed:contains(OCA/queue)" },
         // Install before the box: the box asks to be ticked, nothing is sent.
         { trigger: ".modal button.o_pan_store_confirm", run: "click" },

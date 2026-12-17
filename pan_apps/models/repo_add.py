@@ -97,7 +97,7 @@ class PanAppsRepoAdd(models.TransientModel):
         self.ensure_one()
         url = self._clean_url()
         Link = self.env["pan.apps.link"]
-        if Link.current().status != "active" and not Link.is_copy():
+        if not Link.current().is_connected() and not Link.is_copy():
             raise Link._sign_in_first()
         link = Link._store_link()
         off = Link.repo_add_state()
