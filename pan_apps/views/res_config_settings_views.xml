@@ -27,7 +27,8 @@
                                     <div class="flex-grow-1 text-truncate">Pantalytics</div>
                                     <field name="pan_apps_workspace" class="text-muted text-nowrap"/>
                                 </div>
-                                <a name="action_pan_apps_github" type="object"
+                                <field name="pan_apps_github_shown" invisible="1"/>
+                                <a name="action_pan_apps_github" type="object" invisible="not pan_apps_github_shown"
                                    class="list-group-item list-group-item-action d-flex align-items-center gap-3 o_pan_apps_row o_pan_apps_github">
                                     <div class="flex-grow-1 text-truncate">GitHub</div>
                                     <field name="pan_apps_github" class="text-muted text-nowrap"/>
@@ -43,6 +44,11 @@
                                     <field name="pan_apps_anonymous_usage" widget="boolean_toggle" nolabel="1"
                                            options="{'autosave': False}"/>
                                 </div>
+                                <a name="action_pan_apps_disconnect" type="object" invisible="not pan_apps_connected"
+                                   confirm-title="Disconnect from Pantalytics?"
+                                   confirm="App updates and paid apps stop until you connect again."
+                                   confirm-label="Disconnect"
+                                   class="list-group-item list-group-item-action text-danger o_pan_apps_row o_pan_apps_disconnect">Disconnect</a>
                             </div>
                             <div class="small text-muted mt-2 o_pan_apps_copy" invisible="not pan_apps_copy">
                                 This database is a copy. Install apps on the production database.
