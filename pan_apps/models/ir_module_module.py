@@ -318,7 +318,7 @@ class IrModuleModule(models.Model):
         link, never raised."""
         link = self.env["pan.apps.link"].current()
         if not link.is_connected():
-            return
+            return False
         try:
             with self.env.cr.savepoint():
                 self._pan_sync()
@@ -329,6 +329,8 @@ class IrModuleModule(models.Model):
             self.env["ir.config_parameter"].sudo().set_str(
                 SYNC_TRIED_PARAM, fields.Datetime.to_string(fields.Datetime.now())
             )
+            return False
+        return True
 
     @api.model
     def _pan_catalog_guarded(self, timeout=platform.TIMEOUT):
@@ -480,11 +482,17 @@ class IrModuleModule(models.Model):
         return super().button_install()
 
     @api.model
-    def _pan_after_connect(self):
+    def _pan_after_connect(self, synced=True):
         """Start the install asked for before the Odoo was connected: queue
         it for the cron, or ask the platform. Nothing long runs here, in
         the transaction that accepts the key. A failure is recorded on the
-        link, never raised: the connection itself went through."""
+        link, never raised: the connection itself went through.
+
+        `synced` is whether the store's state was read just now. Without
+        it this Odoo does not know yet whether Pantalytics hosts it, and a
+        guess sends the install down the wrong path (#34): the state is
+        asked once more, and when it still cannot be read the install does
+        not start and the card says so."""
         params = self.env["ir.config_parameter"].sudo()
         key = params.get_str(INSTALL_AFTER_CONNECT_PARAM)
         if not key:
@@ -492,6 +500,21 @@ class IrModuleModule(models.Model):
         params.set_str(INSTALL_AFTER_CONNECT_PARAM, False)
         module = self.sudo().search([("pan_store_key", "=", key)], limit=1)
         if not module or not module._pan_from_store():
+            return
+        if not synced and not self._pan_sync_guarded():
+            message = _(
+                "Pantalytics did not answer, so %s was not installed. "
+                "Press Activate again in a minute.",
+                module.shortdesc or module.name,
+            )
+            link = self._pan_connected()
+            if link:
+                link.sudo().write({"last_error": message[:250]})
+            remember_notice(
+                _("%s did not start", module.shortdesc or module.name),
+                message,
+                "warning",
+            )
             return
         try:
             with self.env.cr.savepoint():

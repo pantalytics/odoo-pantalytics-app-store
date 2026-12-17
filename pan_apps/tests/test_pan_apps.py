@@ -381,6 +381,40 @@ class TestPanApps(PanAppsCase):
         install = [c for c in self.platform.calls if c[1] == platform.INSTALL_PATH]
         self.assertEqual(len(install), 1)
 
+    def _ask_install_then_connect(self):
+        self.platform.apps = [_app(paid=True)]
+        self.Module._cron_sync()
+        with patch.object(type(self.Link), "action_connect", lambda link: {}):
+            self._record().button_immediate_install()
+
+    def test_no_state_on_connect_installs_nothing_and_says_so(self):
+        """#34: without the state this Odoo cannot tell whether Pantalytics
+        hosts it, so the install waits for the person instead of guessing."""
+        self._ask_install_then_connect()
+        self.platform.answers[platform.STATE_PATH] = platform.PlatformError(
+            platform.NO_ANSWER
+        )
+        self.Link.accept_key(KEY)
+        self.assertNotIn(platform.INSTALL_PATH, self.platform.paths())
+        self.assertEqual(
+            self.Link.current().last_error,
+            "Pantalytics did not answer, so Style Pro was not installed. "
+            "Press Activate again in a minute.",
+        )
+
+    def test_the_state_is_asked_once_more_before_the_install(self):
+        self._ask_install_then_connect()
+        sync, tries = type(self.Module)._pan_sync_guarded, []
+
+        def first_fails(module):
+            tries.append(1)
+            return False if len(tries) == 1 else sync(module)
+
+        with patch.object(type(self.Module), "_pan_sync_guarded", first_fails):
+            self.Link.accept_key(KEY)
+        self.assertEqual(len(tries), 2)
+        self.assertIn(platform.INSTALL_PATH, self.platform.paths())
+
     # --- Update and Automatic Updates ---
 
     def test_update_asks_the_platform(self):
