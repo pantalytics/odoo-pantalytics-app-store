@@ -36,12 +36,12 @@ import logging
 from datetime import timedelta
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 from odoo.modules.module import get_module_path
 
 from . import platform
 from .ir_module_module_self import CONNECT_MESSAGE
-from .link import NO_PERSON, REFUSALS, remember_notice
+from .link import NO_PERSON, NOT_NOW, REFUSALS, UNREADABLE, remember_notice
 from .link_sign_in import INSTALL_AFTER_CONNECT_PARAM
 
 _logger = logging.getLogger(__name__)
@@ -56,6 +56,9 @@ STORE_STATES = [
 RESYNC_AFTER = timedelta(hours=1)
 # When the public catalog was last read.
 CATALOG_READ_PARAM = "pan_apps.catalog_read"
+#: When a store read last failed: a refusal (a copy's 403 `staging`, a
+#: host that is down) is tried again an hour later, not every minute.
+SYNC_TRIED_PARAM = "pan_apps.sync_tried"
 COPY_MESSAGE = "This database is a copy. Install apps on the production database."
 
 
@@ -129,7 +132,7 @@ class IrModuleModule(models.Model):
     @api.model
     def _pan_link(self):
         link = self.env["pan.apps.link"].current()
-        if not link or link.status != "active":
+        if not link.is_connected():
             raise UserError(_(CONNECT_MESSAGE))
         return link
 
@@ -137,13 +140,16 @@ class IrModuleModule(models.Model):
     def _pan_connected(self):
         """The link when this Odoo is connected, else None."""
         link = self.env["pan.apps.link"].current()
-        return link if link and link.status == "active" else None
+        return link if link.is_connected() else None
 
     @api.model
     def _pan_sync(self):
         """Read the store and bring the module records in line with it."""
         link = self._pan_link()
         answer = link.store_call(platform.STATE_PATH, {}, quiet=("not_hosted",))
+        if answer is not None and not isinstance(answer.get("apps"), list):
+            # A 200 that is no state answer: change nothing.
+            raise UserError(_(UNREADABLE))
         if answer is None:
             # An Odoo we do not host is connected all the same: its apps
             # come from the public catalog and its host installs them.
@@ -194,7 +200,10 @@ class IrModuleModule(models.Model):
         except platform.PlatformError as error:
             raise UserError(str(error)) from error
         if code != 200:
-            raise UserError(_("Pantalytics did not answer (HTTP %s).", code))
+            _logger.warning("[Apps] the catalog answered HTTP %s", code)
+            raise UserError(_(NOT_NOW))
+        if not isinstance(answer.get("apps"), list):
+            raise UserError(_(UNREADABLE))
         self._pan_apply_store(answer, catalog=True)
 
     @api.model
@@ -254,7 +263,7 @@ class IrModuleModule(models.Model):
                 )
             elif record.state == "uninstalled" and not code_here(name):
                 vals.update(self._pan_shown(app))
-            record.write(vals)
+            record._pan_write_changed(vals)
         stale = Module.search(
             [("pan_store_key", "!=", False), ("pan_store_key", "not in", list(seen))]
         )
@@ -308,14 +317,18 @@ class IrModuleModule(models.Model):
         """_pan_sync for a cron or a side step: a failure is recorded on the
         link, never raised."""
         link = self.env["pan.apps.link"].current()
-        if not link or link.status != "active":
+        if not link.is_connected():
             return
         try:
             with self.env.cr.savepoint():
                 self._pan_sync()
         except Exception as error:  # noqa: BLE001 - recorded, never raised
             _logger.warning("[Apps] store sync failed: %s", error)
+            link._keep_refusal(error)
             link.sudo().write({"last_error": str(error)[:250]})
+            self.env["ir.config_parameter"].sudo().set_param(
+                SYNC_TRIED_PARAM, fields.Datetime.to_string(fields.Datetime.now())
+            )
 
     @api.model
     def _pan_catalog_guarded(self, timeout=platform.TIMEOUT):
@@ -353,10 +366,12 @@ class IrModuleModule(models.Model):
             if busy or due:
                 self._pan_catalog_guarded()
         else:
-            due = (
-                not link.last_sync
-                or link.last_sync < fields.Datetime.now() - RESYNC_AFTER
+            tried = self.env["ir.config_parameter"].sudo().get_param(SYNC_TRIED_PARAM)
+            last = max(
+                filter(None, (link.last_sync, fields.Datetime.to_datetime(tried))),
+                default=None,
             )
+            due = not last or last < fields.Datetime.now() - RESYNC_AFTER
             if busy or due:
                 self._pan_sync_guarded()
         self._pan_self_work_soon(auto_update=bool(busy or due))
@@ -367,6 +382,13 @@ class IrModuleModule(models.Model):
         """The records of this set that only the platform can install: ours,
         and their code not here."""
         return self.filtered(lambda m: m.pan_store_key and not code_here(m.name))
+
+    def _pan_check_admin(self):
+        """Only an administrator adds or updates code on this server, as
+        Odoo's own Install refuses anyone else (`assert_log_admin_access`).
+        Asked before any path is chosen, so no work is queued first."""
+        if not self.env.su and not self.env.user.has_group("base.group_system"):
+            raise AccessError(_("Only an administrator can install or update apps."))
 
     def _pan_refuse_on_copy(self):
         if self.env["pan.apps.link"].is_copy():
@@ -384,11 +406,14 @@ class IrModuleModule(models.Model):
                 ),
                 "type": "info",
                 "sticky": False,
-                "next": {"type": "ir.actions.client", "tag": "reload"},
+                # Only the cards again: the search the person typed stays,
+                # and so does the card they pressed.
+                "next": {"type": "ir.actions.client", "tag": "soft_reload"},
             },
         }
 
     def _pan_install(self):
+        self._pan_check_admin()
         self._pan_refuse_on_copy()
         path = self._pan_path()
         if path == "blocked":
@@ -404,7 +429,10 @@ class IrModuleModule(models.Model):
         if not self._pan_connected():
             # Connect first, then the install runs by itself once approved.
             self.ensure_one()
-            Link = self.env["pan.apps.link"]
+            # Back on this app's page after the approval, where it shows
+            # Installing, unless the caller said where (Mail Pro's gate).
+            back = self.env.context.get("pan_apps_back") or f"/odoo/apps/{self.id}"
+            Link = self.env["pan.apps.link"].with_context(pan_apps_back=back)
             action = Link.action_connect()
             self.env["ir.config_parameter"].sudo().set_param(
                 INSTALL_AFTER_CONNECT_PARAM, self.pan_store_key
@@ -491,6 +519,7 @@ class IrModuleModule(models.Model):
         """Update with Automatic Updates off: the server pulls the app's
         newest version, takes a backup and upgrades the module. On an Odoo
         that installs our apps itself, the cron does it (`_pan_self_update`)."""
+        self._pan_check_admin()
         self._pan_refuse_on_copy()
         path = self._pan_path()
         if path == "blocked" or (path == "hosted" and not self._pan_connected()):
@@ -500,9 +529,9 @@ class IrModuleModule(models.Model):
             for module in ours:
                 module._pan_refuse_here()
             ours._pan_queue("update")
-            return {"type": "ir.actions.client", "tag": "reload"}
+            return {"type": "ir.actions.client", "tag": "soft_reload"}
         ours._pan_update_hosted()
-        return {"type": "ir.actions.client", "tag": "reload"}
+        return {"type": "ir.actions.client", "tag": "soft_reload"}
 
     def _pan_update_hosted(self):
         """Ask the platform to update these apps."""
@@ -513,5 +542,12 @@ class IrModuleModule(models.Model):
         self.env.ref("pan_apps.cron_sync")._trigger()
 
     def action_pan_retry_sync(self):
-        self._pan_sync()
+        self._pan_check_admin()
+        try:
+            self._pan_sync()
+        except UserError as error:
+            notice = self.env["pan.apps.link"].current()._refused_notice(error)
+            if notice is None:
+                raise
+            return notice
         return {"type": "ir.actions.client", "tag": "reload"}
