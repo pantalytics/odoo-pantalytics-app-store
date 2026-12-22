@@ -107,8 +107,8 @@ class IrModuleModule(models.Model):
     def _pan_monitor_url(self):
         params = self.env["ir.config_parameter"].sudo()
         return (
-            params.get_param(MONITOR_PUSH_URL_PARAM)
-            or params.get_param(OLD_MONITOR_PUSH_URL_PARAM)
+            params.get_str(MONITOR_PUSH_URL_PARAM)
+            or params.get_str(OLD_MONITOR_PUSH_URL_PARAM)
             or ""
         ).strip()
 
