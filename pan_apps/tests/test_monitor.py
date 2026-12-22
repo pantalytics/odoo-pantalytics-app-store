@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import requests
 
+from odoo import release
 from odoo.tests import TransactionCase, tagged
 
 from ..models import monitor
@@ -57,14 +58,14 @@ class TestMonitor(TransactionCase):
         self.params.set_param(monitor.MONITOR_PUSH_URL_PARAM, URL)
         base = self.Module.search([("name", "=", "base")])
         code = base.latest_version
-        base.latest_version = "19.0.0.0.1"
+        base.latest_version = f"{release.series}.0.0.0.1"
         drift = self.Module._pan_version_drift()
-        self.assertIn(("base", "19.0.0.0.1", code), drift)
+        self.assertIn(("base", f"{release.series}.0.0.0.1", code), drift)
         with self.assertLogs(monitor.__name__, "ERROR"):
             self.Module._cron_pan_monitor()
         status, message = self._pushed()
         self.assertEqual(status, ["down"])
-        self.assertIn(f"base 19.0.0.0.1->{code}", message[0])
+        self.assertIn(f"base {release.series}.0.0.0.1->{code}", message[0])
         self.assertTrue(message[0].startswith("drift: "))
 
     def test_code_gone_from_disk_is_drift_and_no_database_version_is_not(self):
@@ -168,13 +169,13 @@ class TestMonitorMigration(TransactionCase):
         path = os.path.join(
             os.path.dirname(os.path.dirname(__file__)),
             "migrations",
-            "19.0.1.20.0",
+            f"{release.series}.1.20.0",
             "post-migrate.py",
         )
         spec = importlib.util.spec_from_file_location("pan_apps_monitor_mig", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        module.migrate(self.env.cr, "19.0.1.19.2")
+        module.migrate(self.env.cr, f"{release.series}.1.19.2")
         self.env.invalidate_all()
 
     def setUp(self):
