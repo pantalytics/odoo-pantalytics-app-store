@@ -30,8 +30,9 @@ _logger = logging.getLogger(__name__)
 MONITOR_PUSH_URL_PARAM = "pan_apps.monitor_push_url"
 #: The parameter Self Learning used before the check moved here.
 OLD_MONITOR_PUSH_URL_PARAM = "pan_self_learning.monitor_push_url"
-#: Self Learning's own job, for as long as a database still has it.
-OLD_MONITOR_CRON_NAME = "Odoo Self Learning: Monitor"
+#: Self Learning's own job and its model, for as long as a database has them.
+OLD_MONITOR_CRON = "pan_self_learning.ir_cron_pan_self_learning_monitor"
+OLD_MONITOR_MODEL = "pan.self.learning.monitor"
 #: A module in one of these states has code and database to compare.
 CHECKED_STATES = ("installed", "to upgrade")
 PUSH_TIMEOUT = 10
@@ -52,10 +53,20 @@ def push_url(url, status, message):
     return urlunsplit(parts._replace(query=urlencode(query)))
 
 
+def valid_push_url(url):
+    """Only an http(s) URL with a host: a typo in a system parameter must
+    not turn into a request to somewhere unexpected."""
+    try:
+        parts = urlsplit(url or "")
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.netloc)
+
+
 def drift_message(drift):
     """`drift: account 19.0.1.4->19.0.1.5, ...`, database version first."""
     text = "drift: " + ", ".join(
-        f"{name} {database}->{code}" for name, database, code in drift
+        f"{name} {database}->{code or 'missing'}" for name, database, code in drift
     )
     if len(text) > MAX_MESSAGE:
         text = text[: MAX_MESSAGE - 3] + "..."
@@ -68,22 +79,28 @@ class IrModuleModule(models.Model):
     @api.model
     def _pan_version_drift(self):
         """(name, database version, code version) of every installed module
-        whose code has another version than its database. A module whose
-        code is not on disk has no code version to compare and is left out."""
+        whose code has another version than its database. Code gone from
+        disk counts (code version empty): Odoo cannot load it either. A
+        module without a database version is left out: Odoo writes it when
+        it loads a module from disk, and `studio_customization`, a database
+        record only, never gets one."""
         # Code placed without a restart: read the manifests from disk.
         Manifest._get_manifest_from_addons.cache_clear()
         drift = []
         modules = self.sudo().search([("state", "in", CHECKED_STATES)], order="name")
         for module in modules:
+            database = module.latest_version
+            if not database:
+                continue
             manifest = Manifest.for_addon(module.name, display_warning=False)
-            if not manifest:
-                continue
-            try:
-                code = adapt_version(manifest.get("version") or "1.0")
-            except ValueError:
-                continue
-            if code != (module.latest_version or ""):
-                drift.append((module.name, module.latest_version or "none", code))
+            code = ""
+            if manifest:
+                try:
+                    code = adapt_version(manifest.get("version") or "1.0")
+                except ValueError:
+                    code = manifest.get("version") or ""
+            if code != database:
+                drift.append((module.name, database, code))
         return drift
 
     @api.model
@@ -97,19 +114,21 @@ class IrModuleModule(models.Model):
 
     @api.model
     def _pan_old_monitor_runs(self):
-        """Self Learning still pushes from its own cron."""
-        return bool(
-            self.env["ir.cron"]
-            .sudo()
-            .with_context(lang="en_US")
-            .search_count([("name", "=", OLD_MONITOR_CRON_NAME)], limit=1)
-        )
+        """Self Learning still pushes from its own cron: the cron is active
+        and the code it runs is still there."""
+        if OLD_MONITOR_MODEL not in self.env:
+            return False
+        cron = self.env.ref(OLD_MONITOR_CRON, raise_if_not_found=False)
+        return bool(cron and cron.sudo().active)
 
     @api.model
     def _cron_pan_monitor(self):
         url = self._pan_monitor_url()
         if not url:
             _logger.debug("[Apps] no monitor push URL set: nothing pushed")
+            return False
+        if not valid_push_url(url):
+            _logger.warning("[Apps] ignoring the monitor push URL: not an http(s) URL")
             return False
         if self._pan_old_monitor_runs():
             _logger.debug("[Apps] Self Learning still pushes: nothing pushed")
@@ -121,7 +140,7 @@ class IrModuleModule(models.Model):
             drift = None
             status, message = "down", f"check failed: {type(error).__name__}"
         if drift is not None:
-            status, message = ("down", drift_message(drift)) if drift else ("up", "OK")
+            status, message = ("down", drift_message(drift)) if drift else ("up", "ok")
         try:
             response = requests.get(
                 push_url(url, status, message), timeout=PUSH_TIMEOUT
@@ -132,5 +151,7 @@ class IrModuleModule(models.Model):
             _logger.warning("[Apps] monitor push failed: %s", type(error).__name__)
             return False
         if drift:
-            _logger.warning("[Apps] version drift pushed: %s", message)
+            # One format string, as Self Learning logged it: error tracking
+            # keeps one issue for it, the module list is a value.
+            _logger.error("Module code and database out of sync: %s", message)
         return True

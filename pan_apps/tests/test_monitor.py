@@ -51,7 +51,7 @@ class TestMonitor(TransactionCase):
         self.params.set_param(monitor.MONITOR_PUSH_URL_PARAM, URL)
         with self._no_drift():
             self.assertTrue(self.Module._cron_pan_monitor())
-        self.assertEqual(self._pushed(), (["up"], ["OK"]))
+        self.assertEqual(self._pushed(), (["up"], ["ok"]))
 
     def test_a_database_behind_its_code_pushes_down_with_the_module(self):
         self.params.set_param(monitor.MONITOR_PUSH_URL_PARAM, URL)
@@ -60,11 +60,32 @@ class TestMonitor(TransactionCase):
         base.latest_version = "19.0.0.0.1"
         drift = self.Module._pan_version_drift()
         self.assertIn(("base", "19.0.0.0.1", code), drift)
-        self.Module._cron_pan_monitor()
+        with self.assertLogs(monitor.__name__, "ERROR"):
+            self.Module._cron_pan_monitor()
         status, message = self._pushed()
         self.assertEqual(status, ["down"])
         self.assertIn(f"base 19.0.0.0.1->{code}", message[0])
         self.assertTrue(message[0].startswith("drift: "))
+
+    def test_code_gone_from_disk_is_drift_and_no_database_version_is_not(self):
+        gone = self.Module.create(
+            {
+                "name": "pan_gone_test",
+                "state": "installed",
+                "latest_version": "19.0.1.0",
+            }
+        )
+        self.Module.create({"name": "pan_studio_like_test", "state": "installed"})
+        drift = self.Module._pan_version_drift()
+        self.assertIn((gone.name, "19.0.1.0", ""), drift)
+        self.assertNotIn("pan_studio_like_test", [name for name, *_ in drift])
+        self.assertIn("pan_gone_test 19.0.1.0->missing", monitor.drift_message(drift))
+
+    def test_a_url_that_is_not_http_is_ignored(self):
+        self.params.set_param(monitor.MONITOR_PUSH_URL_PARAM, "file:///etc/passwd")
+        with self._no_drift():
+            self.assertFalse(self.Module._cron_pan_monitor())
+        self.assertEqual(self.calls, [])
 
     def test_installed_modules_agree_in_a_fresh_database(self):
         self.assertEqual(self.Module._pan_version_drift(), [])
@@ -85,12 +106,12 @@ class TestMonitor(TransactionCase):
         self.params.set_param(monitor.OLD_MONITOR_PUSH_URL_PARAM, URL)
         with self._no_drift():
             self.Module._cron_pan_monitor()
-        self.assertEqual(self._pushed(), (["up"], ["OK"]))
+        self.assertEqual(self._pushed(), (["up"], ["ok"]))
 
     def _old_cron(self):
-        return self.env["ir.cron"].create(
+        cron = self.env["ir.cron"].create(
             {
-                "name": monitor.OLD_MONITOR_CRON_NAME,
+                "name": "Odoo Self Learning: Monitor",
                 "model_id": self.env.ref("base.model_ir_module_module").id,
                 "state": "code",
                 "code": "model",
@@ -98,16 +119,30 @@ class TestMonitor(TransactionCase):
                 "interval_type": "minutes",
             }
         )
+        module, name = monitor.OLD_MONITOR_CRON.split(".")
+        self.env["ir.model.data"].create(
+            {"module": module, "name": name, "model": "ir.cron", "res_id": cron.id}
+        )
+        return cron
 
     def test_no_push_while_self_learning_still_pushes(self):
         self.params.set_param(monitor.MONITOR_PUSH_URL_PARAM, URL)
         old = self._old_cron()
+        # Stand in for Self Learning's model: the registry has it.
+        self.patch(monitor, "OLD_MONITOR_MODEL", "ir.cron")
         with self._no_drift():
             self.assertFalse(self.Module._cron_pan_monitor())
             self.assertEqual(self.calls, [])
             old.active = False
             self.assertTrue(self.Module._cron_pan_monitor())
-        self.assertEqual(self._pushed(), (["up"], ["OK"]))
+        self.assertEqual(self._pushed(), (["up"], ["ok"]))
+
+    def test_a_cron_left_without_its_code_does_not_stop_the_push(self):
+        self.params.set_param(monitor.MONITOR_PUSH_URL_PARAM, URL)
+        self._old_cron()
+        with self._no_drift():
+            self.assertTrue(self.Module._cron_pan_monitor())
+        self.assertEqual(self._pushed(), (["up"], ["ok"]))
 
     def test_a_check_that_fails_pushes_down(self):
         self.params.set_param(monitor.MONITOR_PUSH_URL_PARAM, URL)
