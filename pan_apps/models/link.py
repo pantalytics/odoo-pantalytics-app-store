@@ -513,6 +513,7 @@ class PanAppsLink(models.Model):
         except platform.PlatformError as error:
             raise UserError(str(error)) from error
 
+    @api.private
     def store_call(
         self,
         path,
