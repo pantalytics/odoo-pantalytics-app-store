@@ -22,8 +22,8 @@ account and only `pan_apps` added:
 1. Apps > Pantalytics Apps shows the ready apps.
 2. Activate on Open Style installs it in one step, without a sign-in.
 3. Activate on Mail Pro asks to connect, then installs.
-4. A newer release of Open Style arrives through Automatic Updates, or
-   through Update when that is off.
+4. A newer release of Open Style installs by itself, or through Update when
+   that failed.
 5. A download that is not the commit the catalog names is refused, and
    the refusal is shown on the card.
 6. AI Pro installs its Python packages and then itself.
@@ -167,13 +167,12 @@ five hours) and the next run of our work put them back as they were.
 **Several databases, one folder.** The databases of a server share the
 addons folder. Each keeps the commit it is at per module
 (`pan_apps.db_commit.<module>`); when another database updated the code on
-disk, the cron upgrades this one to it, whatever its Automatic Updates
-switch says. Every Odoo process clears Odoo's manifest cache and forgets
+disk, the cron upgrades this one to it. Every Odoo process clears Odoo's manifest cache and forgets
 the Python of an updated module before it builds a registry, so workers
 load the new code. A dependency another app placed is not replaced.
 
-**Updates.** Same package, newer version. With Automatic Updates on, the
-daily sync downloads it, swaps the folder and runs the module upgrade. The
+**Updates.** Same package, newer version. The hourly
+sync downloads it, swaps the folder and runs the module upgrade. The
 old folder is kept until the upgrade succeeds, and put back when it fails.
 
 **How people get `pan_apps`.** A free listing on apps.odoo.com (for 18.0,

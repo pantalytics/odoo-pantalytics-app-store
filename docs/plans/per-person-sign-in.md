@@ -36,7 +36,7 @@ The Pantalytics row names the workspace where a signed entitlement does
   (Not Connected / Connected). Odoo's own user menu is not changed.
 - Signing in pairs this Odoo instance when it is not paired yet, and gives
   the person a personal key. A paired instance only adds the person.
-- Settings, Pantalytics Apps keeps Automatic Updates and Anonymous Usage.
+- Settings, Pantalytics Apps keeps Anonymous Usage.
   The workspace row and the GitHub row are gone.
 - Add from GitHub: a public repository works for any administrator; a
   private one uses the GitHub that the signed-in person connected, and

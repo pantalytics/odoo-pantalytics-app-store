@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Apps in a real Odoo: the store's records, Activate through the platform,
-Update, Automatic Updates, the signed check and copies.
+Update, the signed check and copies.
 
 The platform is stood in for at `platform.call`, the one door every call
 goes through, and signs with a key made here.
@@ -258,18 +258,18 @@ class TestPanApps(PanAppsCase):
         action = record.button_immediate_install()
         method, path, body, key = self.platform.calls[-1]
         self.assertEqual((method, path, key), ("POST", platform.INSTALL_PATH, KEY))
-        self.assertEqual(
-            body, {"db_uuid": self.uuid, "app": "style_pro", "auto_update": True}
-        )
+        self.assertEqual(body, {"db_uuid": self.uuid, "app": "style_pro"})
         self.assertEqual(record.state, "uninstalled")
         self.assertEqual(record.pan_store_state, "installing")
         self.assertEqual(action["tag"], "display_notification")
 
-    def test_activate_with_automatic_updates_off_says_so(self):
-        self._connect()
+    def test_the_old_switch_has_no_effect_on_an_install(self):
+        """Off in an older version, and an older platform that still says so."""
         self.params.set_param("pan_apps.auto_update", "off")
+        self.platform.auto_update = False
+        self._connect()
         self._record().button_immediate_install()
-        self.assertFalse(self.platform.calls[-1][2]["auto_update"])
+        self.assertNotIn("auto_update", self.platform.calls[-1][2])
 
     def test_a_refusal_reads_as_what_it_means(self):
         self._connect()
@@ -415,7 +415,7 @@ class TestPanApps(PanAppsCase):
         self.assertEqual(len(tries), 2)
         self.assertIn(platform.INSTALL_PATH, self.platform.paths())
 
-    # --- Update and Automatic Updates ---
+    # --- Update ---
 
     def test_update_asks_the_platform(self):
         self.platform.apps = [
@@ -434,35 +434,23 @@ class TestPanApps(PanAppsCase):
         self.assertEqual((path, body["app"]), (platform.UPDATE_PATH, "mine"))
         self.assertTrue(base_setup.pan_updating)
 
-    def test_turning_automatic_updates_off_tells_the_platform(self):
+    def test_a_failed_update_keeps_update_and_says_why(self):
+        self.platform.apps = [
+            _app(
+                key="mine",
+                module="base_setup",
+                state="installed",
+                update_available=True,
+                error="the update failed, the version from before it is back",
+            )
+        ]
         self._connect()
-        settings = self.env["res.config.settings"].create(
-            {"pan_apps_auto_update": False}
-        )
-        settings.execute()
-        method, path, body, _k = self.platform.calls[-1]
-        self.assertEqual((method, path), ("PUT", platform.AUTO_UPDATE_PATH))
-        self.assertEqual(body["enabled"], False)
-        self.assertEqual(self.params.get_param("pan_apps.auto_update"), "off")
-        self.assertFalse(
-            self.env["res.config.settings"].create({}).pan_apps_auto_update
-        )
-
-    def test_a_switch_the_platform_did_not_take_is_not_saved(self):
-        self._connect()
-        self.platform.answers[platform.AUTO_UPDATE_PATH] = (
-            502,
-            {"status": "host_error"},
-        )
-        settings = self.env["res.config.settings"].create(
-            {"pan_apps_auto_update": False}
-        )
-        with self.assertRaises(UserError):
-            settings.execute()
-        self.assertNotEqual(self.params.get_param("pan_apps.auto_update"), "off")
-
-    def test_automatic_updates_is_on_by_default(self):
-        self.assertTrue(self.env["res.config.settings"].create({}).pan_apps_auto_update)
+        base_setup = self.Module.search([("name", "=", "base_setup")])
+        self.assertTrue(base_setup.pan_update_available)
+        self.assertIn("the update failed", base_setup.pan_store_error)
+        arch = self.Module.get_views([(False, "form")])["views"]["form"]["arch"]
+        shown = arch.split('class="alert alert-danger')[1].split(">")[0]
+        self.assertIn("not pan_update_available", shown)
 
     def test_the_sync_cron_runs_while_something_installs(self):
         self._connect()

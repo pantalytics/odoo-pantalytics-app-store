@@ -34,11 +34,6 @@
                                     <field name="pan_apps_github" class="text-muted text-nowrap"/>
                                     <i class="fa fa-chevron-right text-muted" aria-hidden="true"/>
                                 </a>
-                                <div class="list-group-item d-flex align-items-center gap-3 o_pan_apps_row o_pan_apps_auto_update">
-                                    <label for="pan_apps_auto_update" string="Automatic Updates" class="flex-grow-1 mb-0 fw-normal"/>
-                                    <field name="pan_apps_auto_update" widget="boolean_toggle" nolabel="1"
-                                           options="{'autosave': False}" readonly="pan_apps_copy"/>
-                                </div>
                                 <div class="list-group-item d-flex align-items-center gap-3 o_pan_apps_row o_pan_apps_anonymous_usage">
                                     <label for="pan_apps_anonymous_usage" string="Anonymous Usage" class="flex-grow-1 mb-0 fw-normal"/>
                                     <field name="pan_apps_anonymous_usage" widget="boolean_toggle" nolabel="1"

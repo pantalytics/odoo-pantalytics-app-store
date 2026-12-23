@@ -3,8 +3,7 @@
 Install and update apps from Odoo's own Apps menu. The module `pan_apps`
 adds the Pantalytics App Store to the Apps list, next to what is already
 there. Install fetches the app's code onto the server and installs it in
-one step. Updates arrive the same way, automatically unless you turn that
-off in Apps settings.
+one step. Updates install by themselves.
 
 On Odoo instances hosted by Pantalytics the server fetches the code and
 pairing with your Pantalytics account happens when the instance is built.
@@ -77,8 +76,8 @@ an app there once none of them needs that copy. Not seen: a database that
 another Odoo runs on this `data_dir` without any folder in `filestore`
 (attachments kept elsewhere, restored without its filestore).
 
-**Updates.** With Automatic Updates on (Apps settings) a new version is
-downloaded and installed by the daily sync. With it off, the app shows
+**Updates.** A new version is downloaded and installed by the hourly sync.
+An update that fails puts the old code back; the app then shows why, and
 Update.
 
 **Python packages for AI Pro.** AI Pro needs Python packages Odoo does not

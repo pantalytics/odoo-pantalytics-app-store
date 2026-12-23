@@ -38,7 +38,7 @@ class TestSettingsCard(PanAppsCase):
             }
         )
 
-    def test_the_card_has_the_connections_above_the_switches(self):
+    def test_the_card_has_the_connections_above_the_switch(self):
         arch = self.env["res.config.settings"].get_views([(False, "form")])["views"][
             "form"
         ]["arch"]
@@ -48,12 +48,12 @@ class TestSettingsCard(PanAppsCase):
                 "o_pan_apps_connect",
                 "o_pan_apps_workspace",
                 "o_pan_apps_github",
-                "o_pan_apps_auto_update",
                 "o_pan_apps_anonymous_usage",
             )
         ]
         self.assertEqual(places, sorted(places))
         self.assertNotIn("action_pan_apps_preferences", arch)
+        self.assertNotIn("Automatic Updates", arch)
         self.assertNotIn("under Preferences", arch)
 
     def test_not_connected_the_row_starts_the_pairing(self):
