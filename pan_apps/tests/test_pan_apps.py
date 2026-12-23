@@ -265,12 +265,6 @@ class TestPanApps(PanAppsCase):
         self.assertEqual(record.pan_store_state, "installing")
         self.assertEqual(action["tag"], "display_notification")
 
-    def test_activate_with_automatic_updates_off_says_so(self):
-        self._connect()
-        self.params.set_param("pan_apps.auto_update", "off")
-        self._record().button_immediate_install()
-        self.assertFalse(self.platform.calls[-1][2]["auto_update"])
-
     def test_a_refusal_reads_as_what_it_means(self):
         self._connect()
         self.platform.answers[platform.INSTALL_PATH] = (429, {"status": "limited"})
@@ -415,7 +409,7 @@ class TestPanApps(PanAppsCase):
         self.assertEqual(len(tries), 2)
         self.assertIn(platform.INSTALL_PATH, self.platform.paths())
 
-    # --- Update and Automatic Updates ---
+    # --- Update, and updates by themselves ---
 
     def test_update_asks_the_platform(self):
         self.platform.apps = [
@@ -434,35 +428,31 @@ class TestPanApps(PanAppsCase):
         self.assertEqual((path, body["app"]), (platform.UPDATE_PATH, "mine"))
         self.assertTrue(base_setup.pan_updating)
 
-    def test_turning_automatic_updates_off_tells_the_platform(self):
+    def test_updates_switched_off_before_are_turned_on_again(self):
+        self.platform.auto_update = False
         self._connect()
-        settings = self.env["res.config.settings"].create(
-            {"pan_apps_auto_update": False}
-        )
-        settings.execute()
-        method, path, body, _k = self.platform.calls[-1]
-        self.assertEqual((method, path), ("PUT", platform.AUTO_UPDATE_PATH))
-        self.assertEqual(body["enabled"], False)
-        self.assertEqual(self.params.get_param("pan_apps.auto_update"), "off")
-        self.assertFalse(
-            self.env["res.config.settings"].create({}).pan_apps_auto_update
-        )
+        self.Module._pan_sync()
+        method, path, body, _k = [
+            call for call in self.platform.calls if call[1] == platform.AUTO_UPDATE_PATH
+        ][-1]
+        self.assertEqual((method, body["enabled"]), ("PUT", True))
 
-    def test_a_switch_the_platform_did_not_take_is_not_saved(self):
-        self._connect()
+    def test_a_server_that_does_not_take_it_does_not_stop_the_sync(self):
+        self.platform.auto_update = False
         self.platform.answers[platform.AUTO_UPDATE_PATH] = (
             502,
             {"status": "host_error"},
         )
-        settings = self.env["res.config.settings"].create(
-            {"pan_apps_auto_update": False}
-        )
-        with self.assertRaises(UserError):
-            settings.execute()
-        self.assertNotEqual(self.params.get_param("pan_apps.auto_update"), "off")
+        self._connect()
+        self.Module._pan_sync()
+        self.assertIn(platform.AUTO_UPDATE_PATH, self.platform.paths())
+        self.assertTrue(self._record())
 
-    def test_automatic_updates_is_on_by_default(self):
-        self.assertTrue(self.env["res.config.settings"].create({}).pan_apps_auto_update)
+    def test_updates_that_are_on_are_left_alone(self):
+        self.platform.auto_update = True
+        self._connect()
+        self.Module._pan_sync()
+        self.assertNotIn(platform.AUTO_UPDATE_PATH, self.platform.paths())
 
     def test_the_sync_cron_runs_while_something_installs(self):
         self._connect()

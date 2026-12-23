@@ -11,8 +11,8 @@ knows any other, and its record is the one the install wrote.
 
 `pan_store_state` is what the platform says: installing while the server is
 at work, failed with `pan_store_error` when the install did not land (the
-server leaves nothing half installed). With Automatic Updates off an
-installed app with a newer version shows Update.
+server leaves nothing half installed). An installed app updates by
+itself; until then, or when that failed, it shows Update.
 
 The store is read again every minute while something installs, else once an
 hour (`_cron_sync`), and right after any button here.
@@ -162,12 +162,8 @@ class IrModuleModule(models.Model):
                 vals["last_error"] = False
             link.sudo().write(vals)
             return
-        # What the server does is the switch's truth; with no app attached
-        # yet it says nothing, and the switch stays as it was set.
-        auto = answer.get("auto_update")
-        params = self.env["ir.config_parameter"].sudo()
-        if isinstance(auto, bool):
-            params.set_param("pan_apps.auto_update", "on" if auto else "off")
+        if answer.get("auto_update") is False:
+            self._pan_turn_updates_on(link)
         # The workspace's GitHub, and the acting administrator's own
         # account when the call named them (Preferences, tab Pantalytics).
         link._pan_keep_github(answer)
@@ -187,6 +183,18 @@ class IrModuleModule(models.Model):
             self._pan_drop_shadowed_copies()
         self._pan_apply_store(answer)
         link.sudo().write({"last_sync": fields.Datetime.now()})
+
+    @api.model
+    def _pan_turn_updates_on(self, link):
+        """Our apps always update by themselves. A server where that was
+        switched off, when Settings still had a switch, is told so once; one
+        that did not take it is told again at the next sync."""
+        if link.is_copy():
+            return
+        try:
+            link.store_call(platform.AUTO_UPDATE_PATH, {"enabled": True}, method="PUT")
+        except UserError as error:
+            _logger.warning("[Apps] could not turn updates on: %s", error)
 
     @api.model
     def _pan_read_catalog(self, timeout=platform.TIMEOUT):
@@ -446,16 +454,10 @@ class IrModuleModule(models.Model):
     def _pan_install_hosted(self):
         """Ask the platform to install these apps through its provider."""
         link = self._pan_link()
-        auto = (
-            self.env["ir.config_parameter"]
-            .sudo()
-            .get_param("pan_apps.auto_update", "on")
-            != "off"
-        )
         for module in self:
             link.store_call(
                 platform.INSTALL_PATH,
-                {"app": module.pan_store_key, "auto_update": auto},
+                {"app": module.pan_store_key, "auto_update": True},
             )
             module.sudo().write(
                 {"pan_store_state": "installing", "pan_store_error": False}
@@ -539,7 +541,7 @@ class IrModuleModule(models.Model):
             remember_notice(params["title"], params.get("message") or "")
 
     def action_pan_update(self):
-        """Update with Automatic Updates off: the server pulls the app's
+        """Update now, not at the next automatic one: the server pulls the app's
         newest version, takes a backup and upgrades the module. On an Odoo
         that installs our apps itself, the cron does it (`_pan_self_update`)."""
         self._pan_check_admin()

@@ -174,7 +174,7 @@ switch says. Every Odoo process clears Odoo's manifest cache and forgets
 the Python of an updated module before it builds a registry, so workers
 load the new code. A dependency another app placed is not replaced.
 
-**Updates.** Same package, newer version. With Automatic Updates on, the
+**Updates.** (Since 1.21.0 always on, no switch.) Same package, newer version. With Automatic Updates on, the
 daily sync downloads it, swaps the folder and runs the module upgrade. The
 old folder is kept until the upgrade succeeds, and put back when it fails.
 
