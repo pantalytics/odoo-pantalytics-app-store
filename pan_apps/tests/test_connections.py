@@ -54,13 +54,15 @@ class TestSettingsCard(PanAppsCase):
                 "o_pan_apps_connect",
                 "o_pan_apps_workspace",
                 "o_pan_apps_github",
-                "o_pan_apps_auto_update",
                 "o_pan_apps_anonymous_usage",
             )
         ]
         self.assertEqual(places, sorted(places))
         self.assertNotIn("action_pan_apps_preferences", arch)
         self.assertNotIn("under Preferences", arch)
+        # updates are always on, and the page only names what it sets
+        self.assertNotIn("auto_update", arch)
+        self.assertNotIn("random number", arch)
 
     def test_the_card_has_a_section_of_its_own(self):
         """Settings lists Apps on the left, right under General Settings, and
