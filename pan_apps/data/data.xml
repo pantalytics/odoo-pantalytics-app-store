@@ -22,5 +22,16 @@
             <field name="interval_type">minutes</field>
             <field name="active" eval="True"/>
         </record>
+        <!-- Customer monitoring: code and database versions, pushed to
+             Uptime Kuma (models/monitor.py). -->
+        <record id="cron_monitor" model="ir.cron">
+            <field name="name">Pantalytics Apps: version check</field>
+            <field name="model_id" ref="base.model_ir_module_module"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_pan_monitor()</field>
+            <field name="interval_number">5</field>
+            <field name="interval_type">minutes</field>
+            <field name="active" eval="True"/>
+        </record>
     </data>
 </odoo>

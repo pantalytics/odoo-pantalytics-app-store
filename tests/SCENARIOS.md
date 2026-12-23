@@ -107,7 +107,7 @@ last section.
 
 | Flow | Kinds | Proof | Status |
 |---|---|---|---|
-| Settings, Pantalytics Apps: connections on top, then Automatic Updates and Anonymous Usage | UI | test `test_connections`, `test_settings_rows` | ✓ test (19.0.1.16.0: the GitHub row only where the platform adds repositories, as Add from GitHub), ✓ test + pw (19.0.1.18.0, 1440 and 390 px: not connected, only Pantalytics, Automatic Updates and Anonymous Usage; connected on an Odoo we do not host, no GitHub row) |
+| Settings, section Apps (under General Settings), Pantalytics Apps: connections on top, then Automatic Updates and Anonymous Usage | UI | test `test_connections`, `test_settings_rows` | ✓ test (19.0.1.16.0: the GitHub row only where the platform adds repositories, as Add from GitHub), ✓ test + pw (19.0.1.18.0, 1440 and 390 px: not connected, only Pantalytics, Automatic Updates and Anonymous Usage; connected on an Odoo we do not host, no GitHub row) |
 | Turning Automatic Updates off tells the platform; a refused switch is not saved | happy, error | test `test_pan_apps` | ✓ test, ✓ api on the self-hosted path (saved, no call); hosted path not run, ✓ api (iteration 3: off saves while the platform is slow, answers 502 or redirects; the self-hosted path calls nothing) |
 
 ## Baseline 2026-12-16
