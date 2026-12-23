@@ -137,6 +137,7 @@ class PanAppsLink(models.Model):
     _inherit = "pan.apps.link"
 
     @api.model
+    @api.private
     def entitlement(self, code):
         """The signed entitlement of app `code` as a dict, or None: never
         answered, refused, past its `valid_until`, or this Odoo is not
@@ -160,6 +161,7 @@ class PanAppsLink(models.Model):
         return payload
 
     @api.model
+    @api.private
     def workspace_name(self):
         """The workspace this Odoo is connected to, as a signed entitlement
         names it: ours, or that of another app here (one Odoo has one
@@ -175,6 +177,7 @@ class PanAppsLink(models.Model):
         return ""
 
     @api.model
+    @api.private
     def app_status(self, code):
         """What the platform last said about app `code`: the entitlement's
         own status (active, revoked), a refusal (unknown_app,
