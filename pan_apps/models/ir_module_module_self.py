@@ -58,7 +58,10 @@ says why on its card (`pan_store_state` failed, `pan_store_error`).
 **Updates.** An app we installed here (`<module>/.pan_commit`) whose commit
 is not the catalog's for this series shows Update, and after each hourly
 read the cron runs it: the same download and swap, then the module upgrade,
-the old code back when it fails.
+the old code back when it fails. There is no switch. An Odoo where Automatic
+Updates was turned off before 19.0.1.21.0 (`pan_apps.auto_update` = off)
+keeps that here: nothing copies its database before an update. A hosted Odoo
+does not look at it: its server does the updates, with a copy.
 
 **Only a data_dir of its own.** Every Odoo with this data_dir has
 `<data_dir>/addons/<series>` first on its addons path, so code placed there
@@ -453,6 +456,14 @@ class IrModuleModule(models.Model):
             )
             return []
 
+    @api.model
+    def _pan_auto_update_on(self):
+        """This Odoo updates our apps by itself: it installs them itself, and
+        nobody turned Automatic Updates off when there was a switch."""
+        params = self.env["ir.config_parameter"].sudo()
+        off = params.get_param("pan_apps.auto_update") == "off"
+        return bool(self._pan_self_path()) and not off
+
     def _pan_refuse_on_odoo_sh(self):
         if not on_odoo_sh():
             return
@@ -624,7 +635,7 @@ class IrModuleModule(models.Model):
         """Automatic updates have something to do on this run."""
         return bool(
             auto_update
-            and self._pan_self_path()
+            and self._pan_auto_update_on()
             and self.sudo().search_count(
                 [("pan_store_key", "!=", False), ("pan_update_available", "=", True)],
                 limit=1,
@@ -813,7 +824,7 @@ class IrModuleModule(models.Model):
         with code another database updated, the queued installs and updates,
         and (`auto_update`) automatic updates. Without the lock, nothing:
         the next run does it."""
-        auto = auto_update and self._pan_self_path()
+        auto = auto_update and self._pan_auto_update_on()
         if not (self._pan_has_self_work(auto_update) or auto):
             return
         stage = self_install.staging_dir(data_dir(), series())
@@ -1288,12 +1299,12 @@ class IrModuleModule(models.Model):
 
     @api.model
     def _pan_auto_update(self):
-        """Update every app we installed here that has a newer commit, in the cron with the lock held. Once per
-        commit: one that failed waits for the next commit, or for Update.
-        Never raises."""
+        """Update every app we installed here that has a newer commit, in
+        the cron with the lock held. Once per commit: one that failed waits
+        for the next commit, or for Update. Never raises."""
         if on_odoo_sh():
             return
-        if not self._pan_self_path() or self.env["pan.apps.link"].is_copy():
+        if not self._pan_auto_update_on() or self.env["pan.apps.link"].is_copy():
             return
         params = self.env["ir.config_parameter"].sudo()
         todo = self.sudo().search(

@@ -174,6 +174,11 @@ load the new code. A dependency another app placed is not replaced.
 **Updates.** Same package, newer version. The hourly
 sync downloads it, swaps the folder and runs the module upgrade. The
 old folder is kept until the upgrade succeeds, and put back when it fails.
+Only the code: nothing copies the database here. So an Odoo where Automatic
+Updates was turned off when there was a switch (before 19.0.1.21.0, the system
+parameter `pan_apps.auto_update`) keeps that until the owner decides otherwise,
+and updates with Update. A new install has no switch, and a hosted Odoo does
+not look at the old setting.
 
 **How people get `pan_apps`.** A free listing on apps.odoo.com (for 18.0,
 19.0 and 20.0), and the zip from GitHub. The listing is also our door for

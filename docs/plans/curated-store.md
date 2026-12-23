@@ -28,8 +28,9 @@ you turn on developer mode.
   Developer mode shows Odoo's full list. **Built**, see below.
 - Each of our apps has an Install button in Apps; install is one click, no
   git, no server.
-- Updates install by themselves, without a switch (removed in 19.0.1.20.0); an
-  app whose update failed shows why, and Update. **Built**.
+- Updates install by themselves, without a switch (removed in 19.0.1.21.0; a
+  self-hosted Odoo where it was off keeps that, self-hosted.md); an app
+  whose update failed shows why, and Update. **Built**.
 - Usage and billing of a paid app are seen and changed in Odoo, on the app.
 - 10 of our own customers installed one of our apps without help.
 

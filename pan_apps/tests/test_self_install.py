@@ -672,9 +672,26 @@ class TestSelfInstall(PanAppsCase):
         self.assertFalse(record.pan_update_available)
         self.assertEqual(self._pings()[-1]["event"], "update")
 
-    def test_the_old_switch_off_holds_nothing_back(self):
+    def test_the_old_switch_off_is_kept_on_an_odoo_of_your_own(self):
+        """Turned off before 19.0.1.21.0: there Update does it, and taking
+        the old setting away brings the automatic updates back."""
         self.params.set_param("pan_apps.auto_update", "off")
         self._place_installed()
+        record = self._catalog()
+        self.assertTrue(record.pan_update_available)
+        self.assertEqual(self.upgrades, [])
+        record.action_pan_update()
+        self.Module._cron_sync()
+        self.assertEqual(len(self.upgrades), 1)
+        self.assertEqual(self._commit("pan_style_pro_test"), APP_SHA)
+
+    def test_without_the_old_setting_updates_run_again(self):
+        self.params.set_param("pan_apps.auto_update", "off")
+        self._place_installed()
+        self._catalog()
+        self.assertEqual(self.upgrades, [])
+        self.params.set_param("pan_apps.auto_update", False)
+        self.params.set_param("pan_apps.catalog_read", False)  # an hour later
         self._catalog()
         self.assertEqual(self._commit("pan_style_pro_test"), APP_SHA)
 

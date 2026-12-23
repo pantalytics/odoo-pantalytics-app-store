@@ -107,8 +107,8 @@ last section.
 
 | Flow | Kinds | Proof | Status |
 |---|---|---|---|
-| Settings, Pantalytics Apps: connections on top, then Anonymous Usage (Automatic Updates until 19.0.1.19) | UI | test `test_connections`, `test_settings_rows` | ✓ test (19.0.1.16.0: the GitHub row only where the platform adds repositories, as Add from GitHub), ✓ test + pw (19.0.1.18.0, 1440 and 390 px: not connected, only Pantalytics, Automatic Updates and Anonymous Usage; connected on an Odoo we do not host, no GitHub row) |
-| An Odoo where Automatic Updates was off before 19.0.1.20.0 updates again | upgrade | test `test_pan_apps`, `test_self_install` | ✓ test |
+| Settings, Pantalytics Apps: connections on top, then Anonymous Usage (Automatic Updates until 19.0.1.20) | UI | test `test_connections`, `test_settings_rows` | ✓ test (19.0.1.16.0: the GitHub row only where the platform adds repositories, as Add from GitHub), ✓ test + pw (19.0.1.18.0, 1440 and 390 px: not connected, only Pantalytics, Automatic Updates and Anonymous Usage; connected on an Odoo we do not host, no GitHub row) |
+| Automatic Updates was off before 19.0.1.21.0: a self-hosted Odoo keeps that and shows Update, a hosted one updates by itself | upgrade | test `test_pan_apps`, `test_self_install` | ✓ test |
 
 ## Baseline 2026-12-16
 

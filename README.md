@@ -78,7 +78,9 @@ another Odoo runs on this `data_dir` without any folder in `filestore`
 
 **Updates.** A new version is downloaded and installed by the hourly sync.
 An update that fails puts the old code back; the app then shows why, and
-Update.
+Update. An Odoo you host yourself where Automatic Updates was turned off before
+19.0.1.21.0 keeps that: make a backup, press Update on the app, or remove the
+system parameter `pan_apps.auto_update` to get updates by themselves.
 
 **Python packages for AI Pro.** AI Pro needs Python packages Odoo does not
 ship. `pan_apps` installs exactly the versions of the full lock our catalog
