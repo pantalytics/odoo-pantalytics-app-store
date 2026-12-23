@@ -12,6 +12,7 @@ from . import (
     link_github,  # noqa: F401
     link_sign_in,  # noqa: F401
     link_store,  # noqa: F401
+    monitor,  # noqa: F401
     repo_add,  # noqa: F401
     res_config_settings,  # noqa: F401
     res_users,  # noqa: F401
