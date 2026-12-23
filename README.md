@@ -77,9 +77,8 @@ an app there once none of them needs that copy. Not seen: a database that
 another Odoo runs on this `data_dir` without any folder in `filestore`
 (attachments kept elsewhere, restored without its filestore).
 
-**Updates.** With Automatic Updates on (Apps settings) a new version is
-downloaded and installed by the daily sync. With it off, the app shows
-Update.
+**Updates.** A new version is downloaded and installed by itself, within the
+hour. When that failed, the app says why and shows Update.
 
 **Python packages for AI Pro.** AI Pro needs Python packages Odoo does not
 ship. `pan_apps` installs exactly the versions of the full lock our catalog

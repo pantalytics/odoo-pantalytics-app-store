@@ -257,6 +257,10 @@ class TestSelfInstall(PanAppsCase):
     def _pings(self):
         return [c[2] for c in self.platform.calls if c[1] == platform.PING_PATH]
 
+    def _no_automatic_updates(self):
+        """Only what Update asks for: the cron's own updates stay out."""
+        self.patch(type(self.Module), "_pan_auto_update", lambda _self: None)
+
     def _place_installed(self, sha=OLD_SHA, marker="old", dep_app="pan_style_pro_test"):
         """The app as an earlier install left it: its folders and commits
         here, the module installed."""
@@ -516,7 +520,7 @@ class TestSelfInstall(PanAppsCase):
         self.assertFalse(os.path.isdir(self_install.python_dir(self.root, SERIES)))
 
     def test_update_is_refused_where_another_database_uses_the_data_dir(self):
-        self.params.set_param("pan_apps.auto_update", "off")
+        self._no_automatic_updates()
         self._place_installed()
         record = self._catalog()
         self.assertTrue(record.pan_update_available)
@@ -667,8 +671,8 @@ class TestSelfInstall(PanAppsCase):
         self.assertFalse(record.pan_update_available)
         self.assertEqual(self._pings()[-1]["event"], "update")
 
-    def test_update_with_automatic_updates_off(self):
-        self.params.set_param("pan_apps.auto_update", "off")
+    def test_update_before_the_automatic_one(self):
+        self._no_automatic_updates()
         self._place_installed()
         record = self._catalog()
         self.assertTrue(record.pan_update_available)
@@ -683,7 +687,7 @@ class TestSelfInstall(PanAppsCase):
         self.assertNotIn(platform.UPDATE_PATH, self.platform.paths())
 
     def test_a_failed_update_puts_the_old_code_back(self):
-        self.params.set_param("pan_apps.auto_update", "off")
+        self._no_automatic_updates()
         self._place_installed()
         record = self._catalog()
         self.install_error = Exception("the upgrade broke")
@@ -754,14 +758,6 @@ class TestSelfInstall(PanAppsCase):
         with patch("odoo.addons.pan_apps.models.platform.call", failing):
             self._activate(record)
         self.assertEqual(record.pan_store_state, "installed")
-
-    def test_automatic_updates_off_needs_no_connection_here(self):
-        settings = self.env["res.config.settings"].create(
-            {"pan_apps_auto_update": False}
-        )
-        settings.execute()
-        self.assertEqual(self.params.get_param("pan_apps.auto_update"), "off")
-        self.assertNotIn(platform.AUTO_UPDATE_PATH, self.platform.paths())
 
     # --- which path ---
 
@@ -947,7 +943,7 @@ class TestSelfInstall(PanAppsCase):
     # --- several databases, one folder ---
 
     def test_code_another_database_updated_is_upgraded_here(self):
-        self.params.set_param("pan_apps.auto_update", "off")
+        self._no_automatic_updates()
         self._place_installed(sha=APP_SHA)
         self._catalog()
         param = "pan_apps.db_commit.pan_style_pro_test"
@@ -963,7 +959,7 @@ class TestSelfInstall(PanAppsCase):
         self.assertEqual(len(self.upgrades), 1)
 
     def test_a_failed_catch_up_is_on_the_card_and_not_retried(self):
-        self.params.set_param("pan_apps.auto_update", "off")
+        self._no_automatic_updates()
         self._place_installed(sha=APP_SHA)
         record = self._catalog()
         self.install_error = Exception("a view does not validate")
