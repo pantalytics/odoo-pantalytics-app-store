@@ -9,14 +9,20 @@ test_pan_apps.
 """
 
 import json
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from lxml import etree
 
 from odoo.exceptions import RedirectWarning, UserError
 from odoo.tests import tagged
 from odoo.tools import file_open
 
+from ..models import link as link_module
 from ..models import platform
 from ..models.link import REFUSALS
 from ..models.repo_add import REPO_ADD_OFF, REPO_ADD_OFF_OTHER, REPO_REFUSALS
+from ..models.res_config_settings import SECTION
 from .test_pan_apps import KEY, PanAppsCase
 
 REPO = "https://github.com/acme/odoo-addons"
@@ -55,6 +61,33 @@ class TestSettingsCard(PanAppsCase):
         self.assertEqual(places, sorted(places))
         self.assertNotIn("action_pan_apps_preferences", arch)
         self.assertNotIn("under Preferences", arch)
+
+    def test_the_card_has_a_section_of_its_own(self):
+        """Settings lists Apps on the left, right under General Settings, and
+        everything of ours is in it: General Settings has none of it."""
+        arch = etree.fromstring(
+            self.env["res.config.settings"].get_views([(False, "form")])["views"][
+                "form"
+            ]["arch"]
+        )
+        names = [app.get("name") for app in arch.iter("app")]
+        self.assertEqual(names[:2], ["general_settings", SECTION])
+        (section,) = arch.xpath(f"//app[@name='{SECTION}']")
+        self.assertEqual(section.get("string"), "Apps")
+        rows = arch.xpath("//*[contains(@class, 'o_pan_apps_row')]")
+        self.assertTrue(rows)
+        self.assertEqual(
+            rows, section.xpath(".//*[contains(@class, 'o_pan_apps_row')]")
+        )
+
+    def test_the_approval_lands_back_on_the_section(self):
+        session = {}
+        fake = SimpleNamespace(session=session, httprequest=None)
+        with patch.object(link_module, "request", fake):
+            self._settings().action_pan_apps_connect()
+        back = session[link_module.CONNECT_BACK_KEY]
+        self.assertEqual(back, "/odoo/settings#pan_apps")
+        self.assertEqual(link_module.safe_back(back), back)
 
     def test_not_connected_the_row_starts_the_pairing(self):
         settings = self._settings()
