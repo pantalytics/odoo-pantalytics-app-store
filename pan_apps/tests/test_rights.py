@@ -5,6 +5,7 @@ asked of the platform."""
 
 from odoo import Command
 from odoo.exceptions import AccessError
+from odoo.service.model import get_public_method
 from odoo.tests import tagged
 
 from ..models import platform
@@ -64,3 +65,30 @@ class TestRights(PanAppsCase):
         self._connect()
         self._record().button_immediate_install()
         self.assertIn(platform.INSTALL_PATH, self.platform.paths())
+
+    def test_store_calls_are_not_open_to_rpc(self):
+        """Other apps call these in Python; nobody calls them over RPC."""
+        link = self.env["pan.apps.link"].with_user(self.sales)
+        for method in ("store_call", "entitlement", "workspace_name", "app_status"):
+            with self.subTest(method=method), self.assertRaises(AccessError):
+                get_public_method(link, method)
+
+    def test_a_path_cannot_name_another_host(self):
+        for path in (
+            "@evil.example/x",
+            ".evil.example/x",
+            "//evil.example",
+            "/a/../b",
+            "/a\\b",
+            "/a?b=c",
+            "/a\n",
+            "/a@b",
+            "",
+            None,
+        ):
+            with self.subTest(path=path), self.assertRaises(platform.PlatformError):
+                platform._checked(path)
+        paths = [v for k, v in vars(platform).items() if k.endswith("_PATH")]
+        self.assertTrue(paths)
+        for path in paths:
+            self.assertEqual(platform._checked(path), path)
