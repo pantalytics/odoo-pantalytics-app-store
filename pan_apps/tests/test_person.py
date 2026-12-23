@@ -482,7 +482,7 @@ class TestRepoAddGithub(PersonCase):
         self._connect()
         action = self._wizard(self.bob).action_connect_github()
         self.assertEqual(action["res_model"], "res.config.settings")
-        self.assertIn("general_settings", action["context"])
+        self.assertEqual(action["context"]["module"], "pan_apps")
 
     def test_connect_github_works_before_an_address_is_typed(self):
         self._connect()

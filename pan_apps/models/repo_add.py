@@ -74,9 +74,7 @@ class PanAppsRepoAdd(models.TransientModel):
         _state, url = self.env["pan.apps.link"].github_state()
         if url:
             return {"type": "ir.actions.act_url", "url": url, "target": "new"}
-        return self.env["ir.actions.act_window"]._for_xml_id(
-            "base_setup.action_general_configuration"
-        )
+        return self.env["res.config.settings"]._pan_apps_open_settings()
 
     def _clean_url(self):
         url = (self.url or "").strip()
