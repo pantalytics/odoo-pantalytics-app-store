@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 import requests
 
 from odoo import release
+from odoo.modules.neutralize import get_neutralization_queries
 from odoo.tests import TransactionCase, tagged
 
 from ..models import monitor
@@ -81,6 +82,20 @@ class TestMonitor(TransactionCase):
         self.assertIn((gone.name, "19.0.1.0", ""), drift)
         self.assertNotIn("pan_studio_like_test", [name for name, *_ in drift])
         self.assertIn("pan_gone_test 19.0.1.0->missing", monitor.drift_message(drift))
+
+    def test_a_neutralized_copy_forgets_the_monitor_of_production(self):
+        keys = (monitor.MONITOR_PUSH_URL_PARAM, monitor.OLD_MONITOR_PUSH_URL_PARAM)
+        for key in keys:
+            self.params.set_param(key, URL)
+        self.env.flush_all()
+        queries = list(get_neutralization_queries(["pan_apps"]))
+        self.assertEqual(len(queries), 1)
+        self.env.cr.execute(queries[0])
+        self.env.invalidate_all()
+        self.env.registry.clear_cache()
+        self.assertFalse(self.params.search([("key", "in", keys)]))
+        self.assertFalse(self.Module._cron_pan_monitor())
+        self.assertEqual(self.calls, [])
 
     def test_a_url_that_is_not_http_is_ignored(self):
         self.params.set_param(monitor.MONITOR_PUSH_URL_PARAM, "file:///etc/passwd")

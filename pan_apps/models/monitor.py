@@ -10,7 +10,8 @@ arrives for its window, so a silent Odoo is an alarm too.
 The URL is read from `MONITOR_PUSH_URL_PARAM`, else from the parameter
 Self Learning used before the check moved here. No URL: nothing is pushed.
 A push that fails is logged and never in the way of the cron; the next run
-pushes again.
+pushes again. A neutralized copy loses both parameters
+(data/neutralize.sql), so it never reports as the database it came from.
 
 Handover from Self Learning: while its own monitor cron is still active,
 this check pushes nothing, so the monitor never gets two pushes. The

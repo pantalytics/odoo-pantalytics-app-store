@@ -12,6 +12,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 from datetime import UTC, datetime
 from urllib.parse import urlparse
 
@@ -100,6 +101,10 @@ def _local(host):
     return address.is_loopback or address.is_private
 
 
+# One or more parts of plain characters, each after a single slash.
+PATH = re.compile(r"(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+")
+
+
 def server_url():
     """Pantalytics, or a stand-in a test names in the environment. A
     stand-in is announced on every call so it never passes unnoticed, and
@@ -146,6 +151,14 @@ def expires(answer):
     return moment
 
 
+def _checked(path):
+    """`path` when it can only be a path on the platform: glued to the
+    address, anything else could name another host, and the key with it."""
+    if not isinstance(path, str) or not PATH.fullmatch(path):
+        raise PlatformError("Not a path on Pantalytics.")
+    return path
+
+
 def call(path, body, key=None, method="POST", timeout=TIMEOUT, person=None):
     """(status code, JSON body) of one call. Never follows a redirect: the
     key goes to the platform's address and nowhere else. A GET has no body:
@@ -158,7 +171,7 @@ def call(path, body, key=None, method="POST", timeout=TIMEOUT, person=None):
     try:
         response = requests.request(
             method,
-            server_url() + path,
+            server_url() + _checked(path),
             json=None if get else body,
             params=body if get else None,
             headers=headers,
