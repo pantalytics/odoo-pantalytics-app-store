@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- Settings, Pantalytics Apps: one column, one card of rows (the brand's
+    <!-- Settings, Apps: a section of its own in the list on the left, under
+         General Settings, with Pantalytics Apps in it. One column, one card of rows (the brand's
          Odoo UI, deviation 7). A switch is a toggle in its row and waits for
          Save. The company's connection and GitHub are here; an administrator's
          own account is in Preferences, tab Pantalytics (res_users_views.xml). -->
@@ -9,8 +10,8 @@
         <field name="model">res.config.settings</field>
         <field name="inherit_id" ref="base_setup.res_config_settings_view_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//div[@id='invite_users']" position="after">
-                <div id="pan_apps">
+            <xpath expr="//app[@name='general_settings']" position="after">
+                <app data-string="Apps" string="Apps" name="pan_apps" logo="/pan_apps/static/description/icon.png">
                     <block title="Pantalytics Apps" name="pan_apps_container">
                         <div class="col-12 o_pan_apps_settings">
                             <field name="pan_apps_copy" invisible="1"/>
@@ -58,7 +59,7 @@
                             </div>
                         </div>
                     </block>
-                </div>
+                </app>
             </xpath>
         </field>
     </record>
