@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import types
 import zipfile
 from unittest.mock import patch
@@ -976,9 +977,10 @@ class TestSelfInstall(PanAppsCase):
 
     def _host_pulled(self, database="1.0.0", code="1.2.0"):
         """The app in a git checkout of the host, its code newer than this
-        database, with a module of its own beside it."""
+        database, with a module of its own and somebody else's beside it."""
         host = os.path.join(self.root, "host")
-        for name in ("pan_style_pro_test", "pan_beside_test"):
+        names = ["pan_style_pro_test", "pan_beside_test", "other_beside_test"]
+        for name in names:
             os.makedirs(os.path.join(host, name))
             with open(os.path.join(host, name, "__manifest__.py"), "w") as handle:
                 handle.write(manifest(name, version=f"{SERIES}.{code}"))
@@ -989,27 +991,28 @@ class TestSelfInstall(PanAppsCase):
         self.addCleanup(patcher.stop)
         ir_module_module_self.reload_code_caches(self.addons)
         self.Module.sudo().update_list()
-        modules = self.Module.search(
-            [("name", "in", ["pan_style_pro_test", "pan_beside_test"])]
-        )
+        modules = self.Module.search([("name", "in", names)])
         modules.write({"state": "installed", "latest_version": f"{SERIES}.{database}"})
         self.env.flush_all()
         return modules
 
-    def _wait_for_the_host(self):
+    def _wait_for_the_host(self, restarted=True):
+        started = time.time() + (60 if restarted else -60)
+        self.patch(ir_module_module_self, "server_started", lambda: started)
         for param in self.params.search([("key", "=like", "pan_apps.host_since.%")]):
             version, _sep, seen = param.value.partition(" ")
             param.value = f"{version} {int(seen) - ir_module_module_self.HOST_WAIT}"
 
     def test_an_upgrade_the_host_left_undone_is_finished_once(self):
         self._no_automatic_updates()
-        self._host_pulled()
+        modules = self._host_pulled()
         self._catalog()
         self.Module._cron_sync()
         self.assertEqual(self.upgrades, [], "the host gets its time first")
         self._wait_for_the_host()
         self.Module._cron_sync()
         self.assertEqual(self.upgrades, [["pan_beside_test", "pan_style_pro_test"]])
+        modules.write({"latest_version": f"{SERIES}.1.2.0"})
         self.Module._cron_sync()
         self.assertEqual(len(self.upgrades), 1)
 
@@ -1022,9 +1025,8 @@ class TestSelfInstall(PanAppsCase):
         self._wait_for_the_host()
         self.Module._cron_sync()
         self.assertEqual(self.upgrades, [])
-        self.assertFalse(
-            self.params.search([("key", "=like", "pan_apps.host_since.%")])
-        )
+        since = self.params.search([("key", "=like", "pan_apps.host_since.%")])
+        self.assertFalse(any(since.mapped("value")))
 
     def test_older_code_of_the_host_is_not_an_upgrade(self):
         self._no_automatic_updates()
@@ -1048,6 +1050,49 @@ class TestSelfInstall(PanAppsCase):
         self.assertIn("a view does not validate", record.pan_store_error)
         self.Module._cron_sync()
         self.assertEqual(len(self.upgrades), 1)
+        # the host brings the next version up itself: the failure is over
+        record.latest_version = f"{SERIES}.1.2.0"
+        self.Module._cron_sync()
+        self.assertEqual(record.pan_store_state, "installed")
+        self.assertFalse(record.pan_store_error)
+
+    def test_code_the_server_did_not_restart_on_waits(self):
+        self._no_automatic_updates()
+        self._host_pulled()
+        self._catalog()
+        self.Module._cron_sync()
+        self._wait_for_the_host(restarted=False)
+        self.Module._cron_sync()
+        self.assertEqual(self.upgrades, [])
+
+    def test_a_stopped_finish_is_tried_again_a_few_times(self):
+        self._no_automatic_updates()
+        self._host_pulled()
+        self._catalog()
+        self.Module._cron_sync()
+        self._wait_for_the_host()
+        # the stand-in upgrade leaves the versions as they were, as a
+        # process stopped half way does
+        for _run in range(ir_module_module_self.MAX_ATTEMPTS + 2):
+            self.Module._cron_sync()
+        self.assertEqual(len(self.upgrades), ir_module_module_self.MAX_ATTEMPTS)
+
+    def test_one_folder_at_a_time(self):
+        self._no_automatic_updates()
+        self._host_pulled()
+        self._catalog()
+        self.Module._cron_sync()
+        self._wait_for_the_host()
+        rows = self.Module._pan_host_modules()
+        rows["pan_beside_test"] = (
+            *rows["pan_beside_test"][:2],
+            "/zz",
+            rows["pan_beside_test"][3],
+        )
+        self.patch(type(self.Module), "_pan_host_modules", lambda _self: rows)
+        self.assertEqual(
+            list(self.Module._pan_host_unfinished()), ["pan_style_pro_test"]
+        )
 
     def test_a_busy_odoo_finishes_the_host_upgrade_later(self):
         self._no_automatic_updates()
