@@ -69,6 +69,9 @@ PERSON_SIGN_OUT_PATH = "/api/v1/apps/person/sign_out"
 #: installation key. An unknown or revoked person key is ignored by the
 #: platform, never a refusal.
 PERSON_HEADER = "X-Pantalytics-Person"
+#: Where this Odoo runs, said once its database was restored elsewhere and on
+#: Disconnect (link_address.py).
+ADDRESS_HEADER = "X-Pantalytics-Odoo-Url"
 TIMEOUT = 20
 #: Disconnect waits this long for the platform, then disconnects here only.
 END_TIMEOUT = 10
@@ -164,14 +167,19 @@ def _checked(path):
     return path
 
 
-def call(path, body, key=None, method="POST", timeout=TIMEOUT, person=None):
+def call(
+    path, body, key=None, method="POST", timeout=TIMEOUT, person=None, address=None
+):
     """(status code, JSON body) of one call. Never follows a redirect: the
     key goes to the platform's address and nowhere else. A GET has no body:
     its fields travel in the query string. `person`, a person key, names
-    the administrator the call is made for (PERSON_HEADER)."""
+    the administrator the call is made for (PERSON_HEADER); `address`, where
+    this Odoo runs (ADDRESS_HEADER)."""
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     if person:
         headers[PERSON_HEADER] = person
+    if address:
+        headers[ADDRESS_HEADER] = address
     get = method == "GET"
     try:
         response = requests.request(

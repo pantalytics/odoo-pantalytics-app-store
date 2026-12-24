@@ -51,6 +51,8 @@ class FakePlatform:
         #: The person key each call named (X-Pantalytics-Person), beside
         #: `calls`: None for a call made for nobody.
         self.persons = []
+        #: The address each call said (X-Pantalytics-Odoo-Url), None for none.
+        self.addresses = []
         self.apps = [_app()]
         self.auto_update = None
         # The platform hosts this Odoo, unless a test says otherwise.
@@ -75,9 +77,19 @@ class FakePlatform:
         ).decode()
         return {"entitlement": payload, "signature": signature}
 
-    def __call__(self, path, body, key=None, method="POST", timeout=None, person=None):
+    def __call__(
+        self,
+        path,
+        body,
+        key=None,
+        method="POST",
+        timeout=None,
+        person=None,
+        address=None,
+    ):
         self.calls.append((method, path, body, key))
         self.persons.append(person)
+        self.addresses.append(address)
         if path in self.answers:
             answer = self.answers[path]
             if isinstance(answer, Exception):

@@ -122,6 +122,7 @@ REFUSALS = {
     "host_refused": "The server refused the request. Mail support@pantalytics.com.",
     "limited": "Hourly limit for this app reached. Try again later.",
     "busy": "This app is already being installed or updated.",
+    "no_space": "Not enough disk space on the server.",
     "too_soon": "Too many requests. Try again in a minute.",
     "wrong_database": "Connected as another database. Connect again under Settings > Apps.",
     "store_unavailable": "The store is not available. Try again in a few minutes.",
@@ -145,9 +146,7 @@ NOT_NOW = "Pantalytics is not available. Try again in a few minutes."
 #: A second start within the platform's floor (429).
 TOO_MANY = "Too many tries. Try again in a minute."
 #: Disconnect when Pantalytics could not be told: done here all the same.
-NOT_ENDED = (
-    "Disconnected here. Pantalytics did not answer and still lists it as connected."
-)
+NOT_ENDED = "Disconnected here. Pantalytics still lists it as connected."
 
 
 #: A search is not about one app: its own sentences for these refusals.
@@ -263,6 +262,13 @@ class PanAppsLink(models.Model):
                 _("Only administrators can change the Pantalytics connection.")
             )
 
+    def checking(self):
+        """Connected, and Pantalytics has not confirmed it (any more): no
+        answer yet, or the last one ended. What the screens then say."""
+        return self.is_connected() and (
+            not self.valid_until or self.valid_until < fields.Datetime.now()
+        )
+
     # ---- pairing -------------------------------------------------------
 
     @api.model
@@ -285,9 +291,9 @@ class PanAppsLink(models.Model):
             }
         start = {
             "db_uuid": self._db_uuid(),
-            "odoo_url": self.env["ir.config_parameter"]
-            .sudo()
-            .get_param("web.base.url", ""),
+            "odoo_url": self._address()
+            if self._restored()
+            else self.env["ir.config_parameter"].sudo().get_param("web.base.url", ""),
             "module_version": self._module_version(),
             "confirm": True,
         }
@@ -501,10 +507,16 @@ class PanAppsLink(models.Model):
                 {"db_uuid": self._db_uuid()},
                 key=key,
                 timeout=platform.END_TIMEOUT,
+                address=self._address(),
             )
         except UserError:
             return False
         status = answer.get("status") or ("invalid" if code == 401 else "")
+        if status == "wrong_database" and self.belongs_here():
+            # Another address is the connected one: a restore's Disconnect
+            # is its own only. The connected database itself, opened at
+            # another address, stays listed.
+            return self._restored()
         if (code == 200 and status == "ended") or status in DEAD:
             return True
         _logger.warning("[Apps] link/end answered HTTP %s (%r)", code, status)
@@ -533,10 +545,15 @@ class PanAppsLink(models.Model):
         method="POST",
         timeout=platform.TIMEOUT,
         person=None,
+        address=None,
     ):
-        # Only a call for a person names one: a stand-in that does not know
-        # the header is not handed it.
+        # Only a call for a person names one, and only a restored database
+        # says its address: a stand-in that does not know a header is not
+        # handed it.
         extra = {"person": person} if person else {}
+        address = address or (self.address_header() if key else "")
+        if address:
+            extra["address"] = address
         try:
             return platform.call(
                 path, body, key=key, method=method, timeout=timeout, **extra

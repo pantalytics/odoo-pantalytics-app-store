@@ -43,7 +43,7 @@ class IdeasPlatform(FakePlatform):
         self.ideas = [_idea(1, "Payslips for part-timers")]
         self.voted = None
 
-    def __call__(self, path, body, key=None, method="POST", timeout=None):
+    def __call__(self, path, body, key=None, method="POST", timeout=None, address=None):
         if path in self.answers or not path.startswith("/api/v1/apps/ideas/"):
             return super().__call__(path, body, key=key, method=method)
         self.calls.append((method, path, body, key))
