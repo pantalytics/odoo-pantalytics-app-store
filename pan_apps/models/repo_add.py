@@ -166,15 +166,18 @@ class PanAppsRepoAdd(models.TransientModel):
         repo = repo.strip() if isinstance(repo, str) and repo.strip() else url
         if repo.startswith(GITHUB_PREFIX):
             repo = repo[len(GITHUB_PREFIX) :].removesuffix(".git")
-        # The store learns the repository's apps; a failure here is kept
-        # on the link and does not undo what the platform did.
-        self.env["ir.module.module"]._pan_sync_guarded()
+        # Started: the server restarts this Odoo within a second, and any
+        # call made here first loses the answer to the person. The store is
+        # too busy to be read then anyway; the cron does it. Otherwise a
+        # failure is kept on the link and does not undo what was added.
+        if not answer.get("started"):
+            self.env["ir.module.module"]._pan_sync_guarded()
         return {
             "type": "ir.actions.client",
             "tag": "display_notification",
             "params": {
                 "type": "success",
-                "message": _("%s added", repo),
+                "message": _("%s added. Its apps are in Find More Apps.", repo),
                 "next": {"type": "ir.actions.act_window_close"},
             },
         }

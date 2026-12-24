@@ -130,7 +130,9 @@ class TestRepoAdd(PanAppsCase):
     def _wizard(self, url):
         return self.env["pan.apps.repo.add"].create({"url": url})
 
-    def test_add_sends_the_trimmed_address_and_reads_the_store(self):
+    def test_add_sends_the_trimmed_address_and_answers_before_the_restart(self):
+        """The server fetches the code and restarts this Odoo within a
+        second: a second call in the same request would lose the answer."""
         self._connect()
         self.platform.answers[platform.REPO_ADD_PATH] = (
             200,
@@ -143,11 +145,11 @@ class TestRepoAdd(PanAppsCase):
             (method, path, body, key),
             ("POST", platform.REPO_ADD_PATH, {"db_uuid": self.uuid, "repo": REPO}, KEY),
         )
-        self.assertIn(platform.STATE_PATH, self.platform.paths()[1:])
+        self.assertEqual(self.platform.paths(), [platform.REPO_ADD_PATH])
         self.assertEqual(action["tag"], "display_notification")
         self.assertEqual(
             action["params"]["message"],
-            "acme/odoo-addons added",
+            "acme/odoo-addons added. Its apps are in Find More Apps.",
         )
         self.assertEqual(
             action["params"]["next"], {"type": "ir.actions.act_window_close"}

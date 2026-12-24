@@ -469,15 +469,22 @@ class IrModuleModule(models.Model):
             },
         }
 
-    def _pan_install(self):
+    def _pan_may_install(self):
+        """Raise where these apps cannot be installed; else the path."""
         self._pan_check_admin()
         self._pan_refuse_on_copy()
         path = self._pan_path()
-        keys = ",".join(self.mapped("pan_store_key"))
         if path == "blocked":
+            keys = ",".join(self.mapped("pan_store_key"))
             raise self.env["pan.apps.link"]._sign_in_first(keys)
         if path == "self":
             self._pan_refuse_here()
+        return path
+
+    def _pan_install(self):
+        path = self._pan_may_install()
+        keys = ",".join(self.mapped("pan_store_key"))
+        if path == "self":
             if self._pan_connected() or not any(self.mapped("pan_paid")):
                 # The cron installs them, one after the other.
                 self._pan_queue("install")
@@ -530,9 +537,22 @@ class IrModuleModule(models.Model):
         ours = self._pan_from_store()
         if ours and ours == self:
             return ours._pan_install()
-        if ours:
-            raise UserError(_("Install %s first.", ", ".join(ours.mapped("shortdesc"))))
-        return super().button_immediate_install()
+        if not ours:
+            return super().button_immediate_install()
+        # Both: Odoo's part first, in this request; ours restarts Odoo.
+        ours._pan_may_install()
+        done = super(IrModuleModule, self - ours).button_immediate_install()
+        # Odoo committed and has a new registry: what is left, read again.
+        ours = self.env["ir.module.module"].browse(ours.ids)._pan_from_store()
+        if not ours:
+            return done
+        action = ours._pan_install()
+        if action.get("tag") != "display_notification":
+            return action  # to the approval page
+        # Odoo's own next step reloads the screen, for the menus that came;
+        # the line about ours is on the screen after it.
+        remember_notice(action["params"]["title"], action["params"]["message"])
+        return done
 
     def button_install(self):
         ours = self._pan_from_store()

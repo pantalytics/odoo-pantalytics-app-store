@@ -2,8 +2,12 @@
 """A server that works on one app: the next waits its turn and is installed
 after it, and a busy server is not an error on any screen."""
 
+from types import SimpleNamespace
+
+from odoo.exceptions import RedirectWarning
 from odoo.tests import tagged
 
+from ..models import link as link_module
 from ..models import platform
 from .test_pan_apps import PanAppsCase, _app
 
@@ -75,6 +79,41 @@ class TestWaitTurn(PanAppsCase):
             self.Module._pan_queued(),
             {"pan_style_pro_test": "install", "pan_second_test": "install"},
         )
+
+    def _with_odoos_own(self, chosen):
+        """Activate on `chosen` and an app of Odoo's; Odoo's install, which
+        no test can run, is stood in for: `self.order` has what it got and
+        what the platform was asked before it."""
+        self.order = []
+
+        def odoo_installs(records, function):
+            self.order.append(records.mapped("name"))
+            self.order.append(self._asked())
+            return {"type": "ir.actions.client", "tag": "reload"}
+
+        self.patch(type(self.Module), "_button_immediate_function", odoo_installs)
+        own = self.Module.search(
+            [("state", "=", "uninstalled"), ("pan_store_key", "=", False)], limit=1
+        )
+        return own, (chosen | own).button_immediate_install()
+
+    def test_odoos_app_and_ours_together_are_both_installed(self):
+        session = {}
+        self.patch(link_module, "request", SimpleNamespace(session=session))
+        own, action = self._with_odoos_own(self.first | self.second)
+        self.assertEqual(self.order, [own.mapped("name"), []], "Odoo's part goes first")
+        self.assertEqual(sorted(self._asked()), ["second_pro", "style_pro"])
+        self.assertEqual(self.first.pan_store_state, "installing")
+        # Odoo's own reload, for the menus that came; it says ours are coming.
+        self.assertEqual(action["tag"], "reload")
+        self.assertIn("Installing", session[link_module.NOTICE_KEY]["title"])
+
+    def test_together_where_ours_cannot_go_nothing_is_installed(self):
+        self.link.sudo().write({"status": "revoked"})
+        with self.assertRaises(RedirectWarning):
+            self._with_odoos_own(self.first)
+        self.assertFalse(self.order + self._asked())
+        self.assertEqual(self.first.pan_store_state, "available")
 
     def test_a_busy_server_leaves_no_error(self):
         self.platform.answers[platform.STATE_PATH] = BUSY
