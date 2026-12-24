@@ -24,6 +24,7 @@ last section.
 | Developer mode shows Odoo's full list and the links to apps.odoo.com | edge, rights | test `test_curated` | ✓ |
 | A search in Apps that finds nothing offers Find More Apps | edge, UI | test `test_apps_icon` | ✓ |
 | Uninstalling pan_apps gives Apps its own icon and text back | upgrade | test `test_apps_icon` | ✓ |
+| Activate on an app whose code came with another app's repository fetches the modules it still needs (Dutch bookkeeping after Open Accounting) | edge | test `test_pan_apps` | ✓ test (19.0.1.21.1); hosted: failed on 19.0.1.21.0 (2026-12-24) |
 | A hurried user finds an app by searching, not browsing | UI | hurried | ✓ hurried (verify iteration 3, 19.0.1.18.0, a fresh agent on the screen only: searched in Apps, Find More Apps, Connect, approve, back with the words still in the box and the search run; 3 clicks, confusion 1, paused at "Signed In" where it expected "Connected"); ✓ test + pw (stable pass, 19.0.1.19.0: after Connect the line reads "Connected. This Odoo is connected to company-a.com.", 1440 and 390 px) |
 
 ## Find, read about and install an app (curated-store.md steps 2, 3; README)
