@@ -100,6 +100,7 @@ import importlib
 import json
 import logging
 import os
+import re
 import shutil
 import time
 import uuid
@@ -557,9 +558,35 @@ class IrModuleModule(models.Model):
         want = self._pan_series_commit(source)
         return bool(have and want and have != want)
 
+    def _pan_newer_by_hand(self, version):
+        """The catalog's version when this installed app is older and its
+        folder is not one we placed, else False."""
+        self.ensure_one()
+        if (
+            self.state not in ("installed", "to upgrade")
+            or not isinstance(version, str)
+            or not re.fullmatch(r"\d+(\.\d+){2,4}", version)
+            or not version.startswith(series() + ".")
+            or self_install.installed_commit(addons_dir(), self.name)
+        ):
+            return False
+        have = parse_version(self.latest_version or "0")
+        return version if have < parse_version(version) else False
+
+    @api.depends("pan_source", "pan_newer_version")
+    def _compute_pan_releases_url(self):
+        for module in self:
+            source = module.pan_source if isinstance(module.pan_source, dict) else {}
+            repo = str(source.get("repo") or "")
+            module.pan_releases_url = (
+                f"{repo.removesuffix('.git')}/releases"
+                if module.pan_newer_version and repo.startswith("https://github.com/")
+                else False
+            )
+
     # ---- the queue -----------------------------------------------------
 
-    def _pan_queue(self, operation):
+    def _pan_queue(self, operation, wake=True):
         """Queue an install or update of these apps for the cron, show it
         on their cards and wake the cron."""
         params = self.env["ir.config_parameter"].sudo()
@@ -571,7 +598,8 @@ class IrModuleModule(models.Model):
             else:
                 vals = {"pan_updating": True, "pan_update_available": False}
             module.sudo().write(vals)
-        self.env.ref("pan_apps.cron_sync")._trigger()
+        if wake:
+            self.env.ref("pan_apps.cron_sync")._trigger()
 
     @api.model
     def _pan_queued(self):
@@ -707,10 +735,14 @@ class IrModuleModule(models.Model):
             if path == "blocked":
                 raise UserError(_(CONNECT_MESSAGE))
             if path == "hosted":
-                if operation == "install":
-                    record._pan_install_hosted()
+                if operation == "update":
+                    waiting = record._pan_update_hosted()
+                elif record.state == "uninstalled":
+                    waiting = record._pan_install_hosted()
                 else:
-                    record._pan_update_hosted()
+                    waiting = None  # the install before it brought it along
+                if waiting:
+                    result = PENDING
             elif operation == "install":
                 result = record._pan_self_install()
             else:

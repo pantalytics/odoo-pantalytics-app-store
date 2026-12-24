@@ -3,6 +3,7 @@ from . import (
     test_apps_icon,  # noqa: F401
     test_busy,  # noqa: F401
     test_carried,  # noqa: F401
+    test_checking,  # noqa: F401
     test_confirm,  # noqa: F401
     test_connect,  # noqa: F401
     test_connections,  # noqa: F401
@@ -27,4 +28,5 @@ from . import (
     test_sign_in_button,  # noqa: F401
     test_store_robust,  # noqa: F401
     test_store_search,  # noqa: F401
+    test_wait_turn,  # noqa: F401
 )
