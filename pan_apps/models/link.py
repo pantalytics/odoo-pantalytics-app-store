@@ -7,7 +7,10 @@ database (a new database uuid, so the old key answers `wrong_database`),
 the Pantalytics row in Settings, Pantalytics Apps (or Sign In under
 Preferences, tab Pantalytics) pairs it again: the platform's
 approval page opens, and its button back lands on
-`/pan_apps/pantalytics/return`, which collects the key. The answer also
+`/pan_apps/pantalytics/return`, which collects the key. That button brings
+a one-time value (`confirm`), kept when its hash is the one the start was
+answered with (`take_confirm`); the platform hands the key to a poll that
+shows it, so only to the Odoo at the address that was approved. The answer also
 carries the approver's person key: who started the pairing
 (`person_user_id`) is signed in at once (res_users.py).
 
@@ -24,6 +27,8 @@ neutralized.
 **There is one row**, created at the first connect; `current()` is it.
 """
 
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -200,6 +205,10 @@ class PanAppsLink(models.Model):
     user_code = fields.Char(copy=False)
     verify_url = fields.Char(copy=False)
     device_token = fields.Char(groups="base.group_system", copy=False)
+    #: The hash of the value the approval page's button brings back, and the
+    #: value once it did (`take_confirm`). Neither: a platform from before it.
+    confirm_hash = fields.Char(groups="base.group_system", copy=False)
+    confirm = fields.Char(groups="base.group_system", copy=False)
     staging = fields.Boolean(readonly=True, copy=False)
     valid_until = fields.Datetime(readonly=True, copy=False)
     entitlement_json = fields.Text(readonly=True, copy=False)
@@ -281,11 +290,11 @@ class PanAppsLink(models.Model):
             .sudo()
             .get_param("web.base.url", ""),
             "module_version": self._module_version(),
+            "confirm": True,
         }
         if self.sees_a_copy():
             # Only on a copy: the approval page then asks which production
-            # it is a copy of. A production's start is the three fields it
-            # always was, never `staging: false`.
+            # it is a copy of. Never `staging: false`.
             start["staging"] = True
         code, body = self._call(platform.LINK_PREFIX + "/start", start)
         if code != 200 or body.get("status") != "started":
@@ -297,6 +306,8 @@ class PanAppsLink(models.Model):
                 "user_code": body["user_code"],
                 "verify_url": body.get("verify_url_complete") or body["verify_url"],
                 "device_token": body["device_token"],
+                "confirm_hash": body.get("confirm_sha256"),
+                "confirm": False,
                 "last_error": False,
                 "person_user_id": self.env.uid,
                 "pairing_expires": platform.expires(body),
@@ -340,21 +351,42 @@ class PanAppsLink(models.Model):
         back = self.env.context.get("pan_apps_back") or _referer_path()
         request.session[CONNECT_BACK_KEY] = back or False
 
+    @api.private
+    def take_confirm(self, value):
+        """Keep the value the approval page sent back with, when it is the
+        one this pairing was started with. The browser that brings it need
+        not be signed in here: a colleague may have approved the link."""
+        link = self.current()
+        if (
+            link
+            and link.status == "pending"
+            and link.confirm_hash
+            and isinstance(value, str)
+            and hmac.compare_digest(
+                hashlib.sha256(value.encode()).hexdigest(), link.confirm_hash
+            )
+        ):
+            link.confirm = value
+
+    def _poll(self):
+        link = self.sudo()
+        body = {"device_token": link.device_token}
+        if link.confirm:
+            body["confirm"] = link.confirm
+        return self._call(platform.LINK_PREFIX + "/poll", body)
+
     def action_check_approval(self):
         """Collect the key once the pairing is approved."""
         self.ensure_one()
         self._check_admin()
-        token = self.sudo().device_token
-        if self.status != "pending" or not token:
+        if self.status != "pending" or not self.sudo().device_token:
             return False
-        code, body = self._call(platform.LINK_PREFIX + "/poll", {"device_token": token})
+        code, body = self._poll()
         if body.get("status") == "too_soon" and self.env.context.get(WAIT_ONCE):
             # The way back from the approval page: asked within the
             # platform's floor of another look. Wait it out once.
             time.sleep(platform.POLL_FLOOR_SECONDS)
-            code, body = self._call(
-                platform.LINK_PREFIX + "/poll", {"device_token": token}
-            )
+            code, body = self._poll()
         if body.get("status") == "linked" and body.get("key"):
             # The approver is signed in at once: before the first sync, so
             # that sync is already theirs.
@@ -395,6 +427,8 @@ class PanAppsLink(models.Model):
             {
                 "status": "not_connected",
                 "device_token": False,
+                "confirm_hash": False,
+                "confirm": False,
                 "user_code": False,
                 "person_user_id": False,
                 "pairing_expires": False,
@@ -417,6 +451,8 @@ class PanAppsLink(models.Model):
                 "user_code": False,
                 "verify_url": False,
                 "device_token": False,
+                "confirm_hash": False,
+                "confirm": False,
                 "pairing_expires": False,
                 "valid_until": False,
                 # The new key is this database's: what was signed for the
@@ -792,6 +828,8 @@ class PanAppsLink(models.Model):
                 "user_code": False,
                 "verify_url": False,
                 "device_token": False,
+                "confirm_hash": False,
+                "confirm": False,
                 "pairing_expires": False,
             }
             if active
