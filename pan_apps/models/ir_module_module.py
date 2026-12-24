@@ -390,8 +390,33 @@ class IrModuleModule(models.Model):
 
     def _pan_from_store(self):
         """The records of this set that only the platform can install: ours,
-        and their code not here."""
-        return self.filtered(lambda m: m.pan_store_key and not code_here(m.name))
+        and their code not here, or a module they need (OCA's, mostly) not:
+        two apps of ours can share a repository, so the second one's code
+        comes with the first one's, without what the second one needs."""
+        return self.filtered(
+            lambda m: (
+                m.pan_store_key and (not code_here(m.name) or m._pan_needs_missing())
+            )
+        )
+
+    def _pan_needs_missing(self):
+        """Whether the platform hosts this Odoo and a module this app needs,
+        at any depth, has no code here. Read from the manifests: Odoo's own
+        records learn of new code only when the apps list is updated."""
+        self.ensure_one()
+        if self.state != "uninstalled" or self._pan_path() != "hosted":
+            return False
+        seen, todo = set(), [self.name]
+        while todo:
+            name = todo.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            manifest = Manifest.for_addon(name, display_warning=False)
+            if not manifest:
+                return True
+            todo.extend(manifest["depends"])
+        return False
 
     def _pan_check_admin(self):
         """Only an administrator adds or updates code on this server, as
