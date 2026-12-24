@@ -95,7 +95,7 @@ class ResConfigSettings(models.TransientModel):
         Pantalytics could not be told, the one sentence why, on the screen
         the reload brings (a notification before a full reload is lost)."""
         link = self.env["pan.apps.link"].current()
-        link.action_disconnect()
+        link.with_user(self.env.user).action_disconnect()
         if link.last_error:
             remember_notice(_("Disconnected"), link.last_error, "warning")
         return {"type": "ir.actions.client", "tag": "reload"}
