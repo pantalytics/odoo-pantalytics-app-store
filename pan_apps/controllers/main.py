@@ -32,15 +32,15 @@ class PanAppsReturn(http.Controller):
                     # sentence, never a bare error page. The pairing stays.
                     failed = True
                     remember_notice(
-                        request.env._("Not connected yet"),
+                        request.env._("Not Connected"),
                         str(error.args[0]),
                         "warning",
                     )
             if link and link.status == "pending" and not failed:
                 # Nothing to land on silently: say what is still to do.
                 remember_notice(
-                    request.env._("Not connected yet"),
-                    request.env._("Press Pantalytics in Settings to finish."),
+                    request.env._("Not Connected"),
+                    request.env._("Finish under Settings > Apps."),
                     "warning",
                 )
         back = request.session.pop(CONNECT_BACK_KEY, None)
@@ -53,10 +53,8 @@ class PanAppsReturn(http.Controller):
             signed_in = user.with_context(**{WAIT_ONCE: True})._pan_apps_person_poll()
             if not signed_in and user.sudo().pan_apps_person_token:
                 remember_notice(
-                    request.env._("Not signed in yet"),
-                    request.env._(
-                        "Press Sign In under Preferences, tab Pantalytics, to finish."
-                    ),
+                    request.env._("Not Signed In"),
+                    request.env._("Finish under Preferences > Pantalytics."),
                     "warning",
                 )
         return request.redirect(person_back())

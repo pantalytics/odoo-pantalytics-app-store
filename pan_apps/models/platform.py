@@ -83,7 +83,7 @@ STORE_INSTALL_TIMEOUT = 90
 STORE_STATUS_TIMEOUT = 10
 #: What a person reads when Pantalytics could not be reached or did not
 #: answer in time. What went wrong is in the log, never on the screen.
-NO_ANSWER = "Pantalytics could not be reached. Try again in a few minutes."
+NO_ANSWER = "Pantalytics did not answer. Try again in a few minutes."
 
 
 class PlatformError(Exception):

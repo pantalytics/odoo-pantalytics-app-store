@@ -20,12 +20,12 @@ NEW_APP, ODOO = "new_app", "odoo_community"
 
 class PanAppsIdeaPropose(models.TransientModel):
     _name = "pan.apps.idea.propose"
-    _description = "Propose an idea for a Pantalytics app"
+    _description = "Propose an Idea"
 
     about = fields.Selection(selection="_about_choices", required=True)
     title = fields.Char(required=True)
     problem = fields.Text(required=True)
-    similar_ids = fields.Many2many("pan.apps.idea", string="Similar ideas")
+    similar_ids = fields.Many2many("pan.apps.idea", string="Similar Ideas")
     asked = fields.Boolean()
 
     @api.model
@@ -87,7 +87,7 @@ class PanAppsIdeaPropose(models.TransientModel):
         if answer.get("proposed"):
             idea = Idea.search([("idea_id", "=", new_id)], limit=1)
             if not idea:
-                raise UserError(_("The idea was sent. Open Ideas again to see it."))
+                raise UserError(_("The idea was sent. Refresh Ideas to see it."))
             return {
                 "type": "ir.actions.act_window",
                 "res_model": "pan.apps.idea",

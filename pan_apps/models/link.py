@@ -59,7 +59,7 @@ NO_PERSON = "pan_apps_no_person"
 #: `too_soon` waits the platform's floor once and asks again.
 WAIT_ONCE = "pan_apps_wait_once"
 #: Where to connect, for a sentence that sends someone there.
-CONNECT_FIRST = "Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps."
+CONNECT_FIRST = "Not connected. Connect under Settings > Apps."
 
 
 def safe_back(back, fallback=DEFAULT_BACK):
@@ -100,29 +100,29 @@ def _referer_path():
 
 STATUS = [
     ("not_connected", "Not Connected"),
-    ("pending", "Waiting for approval"),
+    ("pending", "Waiting for Approval"),
     ("active", "Connected"),
-    ("revoked", "Disconnected at Pantalytics"),
-    ("invalid", "Key refused"),
+    ("revoked", "Disconnected"),
+    ("invalid", "Key Refused"),
 ]
 
 # What the platform's refusal codes mean to the person who pressed a button.
 REFUSALS = {
-    "staging": "This database is a copy. Install apps on the production database.",
-    "not_hosted": "Pantalytics does not host this Odoo, so it cannot install apps here.",
-    "unknown_app": "Pantalytics does not know this app.",
-    "not_offered": "This app cannot be installed or updated right now. Refresh Apps and try again.",
-    "host_error": "The server this Odoo runs on did not answer. Try again in a minute.",
-    "host_unreachable": "The server this Odoo runs on did not answer. Try again in a minute.",
-    "host_refused": "The server this Odoo runs on refused the request. Mail support@pantalytics.com if it happens again.",
-    "limited": "Too many tries for this app in the last hour. Try again later.",
-    "busy": "Something is already under way for this app. Wait for it to finish.",
-    "too_soon": "Too many requests at once. Try again in a few seconds.",
-    "wrong_database": "The connection to Pantalytics belongs to another database. Connect it again in Settings, Pantalytics Apps.",
-    "store_unavailable": "The store is not available right now. Try again in a few minutes.",
-    "revoked": "Pantalytics disconnected this Odoo. Connect it again in Settings, Pantalytics Apps.",
-    "github_not_connected": "For a private repository, connect GitHub first.",
-    "invalid": "Pantalytics no longer recognises this Odoo. Connect it again in Settings, Pantalytics Apps.",
+    "staging": "This is a staging database. Install apps on production.",
+    "not_hosted": "This Odoo instance is not hosted by Pantalytics.",
+    "unknown_app": "App not found.",
+    "not_offered": "App not available. Refresh Apps and try again.",
+    "host_error": "The server did not answer. Try again in a minute.",
+    "host_unreachable": "The server did not answer. Try again in a minute.",
+    "host_refused": "The server refused the request. Mail support@pantalytics.com.",
+    "limited": "Hourly limit for this app reached. Try again later.",
+    "busy": "This app is already being installed or updated.",
+    "too_soon": "Too many requests. Try again in a minute.",
+    "wrong_database": "Connected as another database. Connect again under Settings > Apps.",
+    "store_unavailable": "The store is not available. Try again in a few minutes.",
+    "revoked": "Disconnected. Connect again under Settings > Apps.",
+    "github_not_connected": "Private repository: connect GitHub first.",
+    "invalid": "Key refused. Connect again under Settings > Apps.",
 }
 
 
@@ -133,24 +133,23 @@ FINAL_POLL = ("expired", "unknown", "collected", "bad_request")
 DEAD = ("revoked", "invalid", "wrong_database")
 #: A 200 without what the route must carry: a web page at the platform's
 #: address, a proxy that mangled the body.
-UNREADABLE = "Pantalytics sent an answer this Odoo cannot read. Try again in a minute."
+UNREADABLE = "Unexpected answer. Try again in a minute."
 #: Any answer this module has no sentence for: the code goes to the log,
 #: never to the screen.
-NOT_NOW = "Pantalytics could not do this right now. Try again in a few minutes."
+NOT_NOW = "Pantalytics is not available. Try again in a few minutes."
 #: A second start within the platform's floor (429).
-TOO_MANY = "Too many tries. Wait a minute and try again."
+TOO_MANY = "Too many tries. Try again in a minute."
 #: Disconnect when Pantalytics could not be told: done here all the same.
 NOT_ENDED = (
-    "This Odoo is disconnected, but Pantalytics could not be reached and "
-    "still lists it as connected."
+    "Disconnected here. Pantalytics did not answer and still lists it as connected."
 )
 
 
 #: A search is not about one app: its own sentences for these refusals.
 SEARCH_REFUSALS = {
-    "busy": "Pantalytics is busy with this Odoo right now. Try again in a minute.",
-    "limited": "Too many searches in the last hour. Try again later.",
-    "bad_request": "Pantalytics could not read the search. Reload the page and try again.",
+    "busy": "Busy. Try again in a minute.",
+    "limited": "Hourly search limit reached. Try again later.",
+    "bad_request": "Search failed. Reload the page and try again.",
 }
 
 
@@ -182,9 +181,9 @@ class NoAnswerInTime(Refusal):
 
 
 #: What Find More Apps says on an Odoo that is not connected.
-SEARCH_CONNECT = "Connect this Odoo to Pantalytics to search more apps."
+SEARCH_CONNECT = "Not connected to Pantalytics."
 #: What Find More Apps says to someone who is not an administrator.
-SEARCH_ADMIN = "Ask an administrator to add apps."
+SEARCH_ADMIN = "Ask your administrator to add apps."
 #: The panel's page of Odoo instances: install happens there for now.
 PANEL_PATH = "/admin/instances"
 #: Results one search asks for, the platform's most.
@@ -252,7 +251,7 @@ class PanAppsLink(models.Model):
     def _check_admin(self):
         if not self.env.su and not self.env.user.has_group("base.group_system"):
             raise AccessError(
-                _("Only an administrator can change the connection to Pantalytics.")
+                _("Only administrators can change the Pantalytics connection.")
             )
 
     # ---- pairing -------------------------------------------------------
@@ -365,9 +364,7 @@ class PanAppsLink(models.Model):
             # What was asked for is the connection: say that, not the
             # sign-in that came with it. An install the approval started
             # (`_pan_after_connect`) says its own line instead.
-            remember_notice(
-                _("Connected"), _("This Odoo is connected to Pantalytics."), "success"
-            )
+            remember_notice(_("Connected"), _("Connected to Pantalytics"), "success")
             self.accept_key(body["key"])
             name = self.workspace_name()
             if (
@@ -375,9 +372,7 @@ class PanAppsLink(models.Model):
                 and request
                 and request.session.get(NOTICE_KEY, {}).get("title") == _("Connected")
             ):
-                remember_notice(
-                    _("Connected"), _("This Odoo is connected to %s.", name), "success"
-                )
+                remember_notice(_("Connected"), _("Connected to %s", name), "success")
             return True
         status = body.get("status")
         if status not in FINAL_POLL:
@@ -387,8 +382,8 @@ class PanAppsLink(models.Model):
             return False
         if status == "collected":
             remember_notice(
-                _("Not connected"),
-                _("The approval did not reach this Odoo. Connect again."),
+                _("Not Connected"),
+                _("Not approved. Connect again."),
                 "warning",
             )
         self.sudo().write(
@@ -408,7 +403,7 @@ class PanAppsLink(models.Model):
         pairing approved in its panel."""
         self._check_admin()
         if not isinstance(key, str) or not key.startswith("mp_") or len(key) > 128:
-            raise UserError(_("That is not a Pantalytics installation key."))
+            raise UserError(_("This is not a Pantalytics installation key."))
         link = self.current() or self.sudo().create({})
         link.sudo().write(
             {
@@ -596,7 +591,7 @@ class PanAppsLink(models.Model):
             "type": "ir.actions.client",
             "tag": "display_notification",
             "params": {
-                "title": _("Not connected"),
+                "title": _("Not Connected"),
                 "message": str(error.args[0]),
                 "type": "warning",
                 "sticky": False,
