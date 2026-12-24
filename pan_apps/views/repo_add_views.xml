@@ -10,6 +10,8 @@
             <form string="Add from GitHub">
                 <group>
                     <field name="url" placeholder="https://github.com/..."/>
+                    <field name="has_branches" invisible="1"/>
+                    <field name="branch_id" widget="selection" domain="[('url', '=', url)]" invisible="not has_branches" required="has_branches"/>
                 </group>
                 <field name="github_state" invisible="1"/>
                 <field name="github_url" invisible="1"/>

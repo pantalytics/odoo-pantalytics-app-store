@@ -56,6 +56,10 @@ STORE_STATUS_PATH = "/api/v1/apps/store/status"
 # Put a GitHub repository on this Odoo (Apps > Add from GitHub): the host
 # adds its code, Apps installs its modules.
 REPO_ADD_PATH = "/api/v1/apps/repo/add"
+# The branches of that repository, to choose one from first.
+REPO_BRANCHES_PATH = "/api/v1/apps/repo/branches"
+# Asked while the address is typed: a slow answer only means no list.
+REPO_BRANCHES_TIMEOUT = 10
 # One administrator's own Pantalytics Account (Preferences, tab
 # Pantalytics): the same device flow as the pairing, then a person key.
 PERSON_START_PATH = "/api/v1/apps/person/start"
