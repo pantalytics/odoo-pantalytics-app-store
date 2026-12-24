@@ -11,8 +11,8 @@ knows any other, and its record is the one the install wrote.
 
 `pan_store_state` is what the platform says: installing while the server is
 at work, failed with `pan_store_error` when the install did not land (the
-server leaves nothing half installed). Updates install by themselves; an
-app that did not get there yet shows Update, with the reason when it failed.
+server leaves nothing half installed). An installed app updates by
+itself; until then, or when that failed, it shows Update.
 
 The store is read again every minute while something installs, else once an
 hour (`_cron_sync`), and right after any button here.
@@ -162,6 +162,8 @@ class IrModuleModule(models.Model):
                 vals["last_error"] = False
             link.sudo().write(vals)
             return
+        if answer.get("auto_update") is False:
+            self._pan_turn_updates_on(link)
         # The workspace's GitHub, and the acting administrator's own
         # account when the call named them (Preferences, tab Pantalytics).
         link._pan_keep_github(answer)
@@ -181,6 +183,18 @@ class IrModuleModule(models.Model):
             self._pan_drop_shadowed_copies()
         self._pan_apply_store(answer)
         link.sudo().write({"last_sync": fields.Datetime.now()})
+
+    @api.model
+    def _pan_turn_updates_on(self, link):
+        """Our apps always update by themselves. A server where that was
+        switched off, when Settings still had a switch, is told so once; one
+        that did not take it is told again at the next sync."""
+        if link.is_copy():
+            return
+        try:
+            link.store_call(platform.AUTO_UPDATE_PATH, {"enabled": True}, method="PUT")
+        except UserError as error:
+            _logger.warning("[Apps] could not turn updates on: %s", error)
 
     @api.model
     def _pan_read_catalog(self, timeout=platform.TIMEOUT):
@@ -345,7 +359,7 @@ class IrModuleModule(models.Model):
         """Read the store (every minute while something installs, else once
         an hour), then do this Odoo's own work on our apps' code (see
         `_pan_self_work`): what is queued and catching up with another
-        database at once, automatic updates after each hourly read. A
+        database at once, Automatic Updates after each hourly read. A
         cron's calls are made for nobody: no person header (NO_PERSON)."""
         return self.with_context(**{NO_PERSON: True})._pan_cron_sync()
 
@@ -441,7 +455,10 @@ class IrModuleModule(models.Model):
         """Ask the platform to install these apps through its provider."""
         link = self._pan_link()
         for module in self:
-            link.store_call(platform.INSTALL_PATH, {"app": module.pan_store_key})
+            link.store_call(
+                platform.INSTALL_PATH,
+                {"app": module.pan_store_key, "auto_update": True},
+            )
             module.sudo().write(
                 {"pan_store_state": "installing", "pan_store_error": False}
             )
@@ -524,9 +541,8 @@ class IrModuleModule(models.Model):
             remember_notice(params["title"], params.get("message") or "")
 
     def action_pan_update(self):
-        """Update, for an app that has not updated by itself (its last update
-        failed, or it is not its turn yet): the server pulls the app's newest
-        version, takes a backup and upgrades the module. On an Odoo
+        """Update now, not at the next automatic one: the server pulls the app's
+        newest version, takes a backup and upgrades the module. On an Odoo
         that installs our apps itself, the cron does it (`_pan_self_update`)."""
         self._pan_check_admin()
         self._pan_refuse_on_copy()

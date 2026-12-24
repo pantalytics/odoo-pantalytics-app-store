@@ -37,6 +37,7 @@ STATE_PATH = "/api/v1/apps/state"
 CATALOG_PATH = "/api/v1/apps/catalog"
 INSTALL_PATH = "/api/v1/apps/install"
 UPDATE_PATH = "/api/v1/apps/update"
+AUTO_UPDATE_PATH = "/api/v1/apps/auto_update"
 # The anonymous count of installs and updates, no key.
 PING_PATH = "/api/v1/apps/ping"
 IDEAS_LIST_PATH = "/api/v1/apps/ideas/list"

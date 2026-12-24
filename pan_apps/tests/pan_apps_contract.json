@@ -149,7 +149,7 @@
             "manage_url": "https://mcp.pantalytics.test/admin/instance/7/apps/mail_pro"
           }
         ],
-        "auto_update": true,
+        "auto_update": null,
         "listings": {},
         "hosted": true,
         "person": null,

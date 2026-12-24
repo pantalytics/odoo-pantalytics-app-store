@@ -197,7 +197,7 @@ step "Activate on Mail Pro (paid) asks to connect" install_paid.py
 step "Mail Pro is not installed before connecting" verify_paid.py
 
 catalog "$free_new"
-step "A newer $free_name commit installs by itself" update.py E2E_HOW=auto
+step "A newer $free_name commit arrives through Automatic Updates" update.py E2E_HOW=auto
 step "$free_name is updated to the newer commit" verify_installed.py "E2E_EXPECT_SHA=$free_new"
 
 catalog "$bad_sha"

@@ -257,6 +257,10 @@ class TestSelfInstall(PanAppsCase):
     def _pings(self):
         return [c[2] for c in self.platform.calls if c[1] == platform.PING_PATH]
 
+    def _no_automatic_updates(self):
+        """Only what Update asks for: the cron's own updates stay out."""
+        self.patch(type(self.Module), "_pan_auto_update", lambda _self: None)
+
     def _place_installed(self, sha=OLD_SHA, marker="old", dep_app="pan_style_pro_test"):
         """The app as an earlier install left it: its folders and commits
         here, the module installed."""
@@ -453,11 +457,6 @@ class TestSelfInstall(PanAppsCase):
 
     # --- a data_dir other databases use too ---
 
-    def _only_by_hand(self):
-        """The hourly automatic update stays away: Update does it."""
-        self.patch(type(self.Module), "_pan_auto_update_due", lambda *a: False)
-        self.patch(type(self.Module), "_pan_auto_update", lambda *a: None)
-
     def _neighbour(self, name="neighbour"):
         os.makedirs(os.path.join(self.root, "filestore", name))
 
@@ -521,7 +520,7 @@ class TestSelfInstall(PanAppsCase):
         self.assertFalse(os.path.isdir(self_install.python_dir(self.root, SERIES)))
 
     def test_update_is_refused_where_another_database_uses_the_data_dir(self):
-        self._only_by_hand()
+        self._no_automatic_updates()
         self._place_installed()
         record = self._catalog()
         self.assertTrue(record.pan_update_available)
@@ -672,31 +671,8 @@ class TestSelfInstall(PanAppsCase):
         self.assertFalse(record.pan_update_available)
         self.assertEqual(self._pings()[-1]["event"], "update")
 
-    def test_the_old_switch_off_is_kept_on_an_odoo_of_your_own(self):
-        """Turned off before 19.0.1.21.0: there Update does it, and taking
-        the old setting away brings the automatic updates back."""
-        self.params.set_param("pan_apps.auto_update", "off")
-        self._place_installed()
-        record = self._catalog()
-        self.assertTrue(record.pan_update_available)
-        self.assertEqual(self.upgrades, [])
-        record.action_pan_update()
-        self.Module._cron_sync()
-        self.assertEqual(len(self.upgrades), 1)
-        self.assertEqual(self._commit("pan_style_pro_test"), APP_SHA)
-
-    def test_without_the_old_setting_updates_run_again(self):
-        self.params.set_param("pan_apps.auto_update", "off")
-        self._place_installed()
-        self._catalog()
-        self.assertEqual(self.upgrades, [])
-        self.params.set_param("pan_apps.auto_update", False)
-        self.params.set_param("pan_apps.catalog_read", False)  # an hour later
-        self._catalog()
-        self.assertEqual(self._commit("pan_style_pro_test"), APP_SHA)
-
-    def test_update_before_its_turn(self):
-        self._only_by_hand()
+    def test_update_before_the_automatic_one(self):
+        self._no_automatic_updates()
         self._place_installed()
         record = self._catalog()
         self.assertTrue(record.pan_update_available)
@@ -711,7 +687,7 @@ class TestSelfInstall(PanAppsCase):
         self.assertNotIn(platform.UPDATE_PATH, self.platform.paths())
 
     def test_a_failed_update_puts_the_old_code_back(self):
-        self._only_by_hand()
+        self._no_automatic_updates()
         self._place_installed()
         record = self._catalog()
         self.install_error = Exception("the upgrade broke")
@@ -967,7 +943,7 @@ class TestSelfInstall(PanAppsCase):
     # --- several databases, one folder ---
 
     def test_code_another_database_updated_is_upgraded_here(self):
-        self._only_by_hand()
+        self._no_automatic_updates()
         self._place_installed(sha=APP_SHA)
         self._catalog()
         param = "pan_apps.db_commit.pan_style_pro_test"
@@ -983,7 +959,7 @@ class TestSelfInstall(PanAppsCase):
         self.assertEqual(len(self.upgrades), 1)
 
     def test_a_failed_catch_up_is_on_the_card_and_not_retried(self):
-        self._only_by_hand()
+        self._no_automatic_updates()
         self._place_installed(sha=APP_SHA)
         record = self._catalog()
         self.install_error = Exception("a view does not validate")

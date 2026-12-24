@@ -22,8 +22,8 @@ account and only `pan_apps` added:
 1. Apps > Pantalytics Apps shows the ready apps.
 2. Activate on Open Style installs it in one step, without a sign-in.
 3. Activate on Mail Pro asks to connect, then installs.
-4. A newer release of Open Style installs by itself, or through Update when
-   that failed.
+4. A newer release of Open Style arrives through Automatic Updates, or
+   through Update when that is off.
 5. A download that is not the commit the catalog names is refused, and
    the refusal is shown on the card.
 6. AI Pro installs its Python packages and then itself.
@@ -167,18 +167,14 @@ five hours) and the next run of our work put them back as they were.
 **Several databases, one folder.** The databases of a server share the
 addons folder. Each keeps the commit it is at per module
 (`pan_apps.db_commit.<module>`); when another database updated the code on
-disk, the cron upgrades this one to it. Every Odoo process clears Odoo's manifest cache and forgets
+disk, the cron upgrades this one to it, whatever its Automatic Updates
+switch says. Every Odoo process clears Odoo's manifest cache and forgets
 the Python of an updated module before it builds a registry, so workers
 load the new code. A dependency another app placed is not replaced.
 
-**Updates.** Same package, newer version. The hourly
-sync downloads it, swaps the folder and runs the module upgrade. The
+**Updates.** (Since 1.21.0 always on, no switch.) Same package, newer version. With Automatic Updates on, the
+daily sync downloads it, swaps the folder and runs the module upgrade. The
 old folder is kept until the upgrade succeeds, and put back when it fails.
-Only the code: nothing copies the database here. So an Odoo where Automatic
-Updates was turned off when there was a switch (before 19.0.1.21.0, the system
-parameter `pan_apps.auto_update`) keeps that until the owner decides otherwise,
-and updates with Update. A new install has no switch, and a hosted Odoo does
-not look at the old setting.
 
 **How people get `pan_apps`.** A free listing on apps.odoo.com (for 18.0,
 19.0 and 20.0), and the zip from GitHub. The listing is also our door for

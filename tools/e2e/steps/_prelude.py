@@ -72,7 +72,7 @@ def read_store():
 
 
 def update(record):
-    """E2E_HOW=auto: what the store's cron does by itself.
+    """E2E_HOW=auto: what the store's cron does when an app has a newer version.
     E2E_HOW=button: Update on the app's card."""
     if os.environ.get("E2E_HOW") == "auto":
         return Module._pan_self_work(auto_update=True)

@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Settings, Pantalytics Apps: the connections and the anonymous count.
+"""Settings, Pantalytics Apps: the connection and the anonymous count.
+
+Pantalytics apps always update by themselves, so there is no switch for it.
 
 Anonymous Usage (on by default) counts installs and updates without
-saying who: `pan_apps.anonymous_usage` = on / off.
+saying who: `pan_apps.anonymous_usage` = on / off. What is sent is in the
+README and on the app's page.
 
 The section is one card of rows (views/res_config_settings_views.xml). What
 is the company's is here: Pantalytics (this Odoo's connection, with the
@@ -16,6 +19,10 @@ from odoo import _, api, fields, models
 from .link import remember_notice
 
 USAGE_PARAM = "pan_apps.anonymous_usage"
+#: The section in Settings' list on the left: the `name` of the view's
+#: <app>, which Odoo opens from the action's context or the URL's hash.
+SECTION = "pan_apps"
+SETTINGS_PATH = f"/odoo/settings#{SECTION}"
 
 
 class ResConfigSettings(models.TransientModel):
@@ -68,7 +75,20 @@ class ResConfigSettings(models.TransientModel):
             and link.with_user(self.env.user).action_check_approval()
         ):
             return {"type": "ir.actions.client", "tag": "reload"}
-        return self.env["pan.apps.link"].action_connect()
+        return (
+            self.env["pan.apps.link"]
+            .with_context(pan_apps_back=SETTINGS_PATH)
+            .action_connect()
+        )
+
+    @api.model
+    def _pan_apps_open_settings(self):
+        """Settings, on the section Apps: without `module` Odoo opens it on
+        General Settings."""
+        action = self.env["ir.actions.act_window"]._for_xml_id(
+            "base_setup.action_general_configuration"
+        )
+        return dict(action, context={"module": SECTION, "bin_size": False})
 
     def action_pan_apps_disconnect(self):
         """The Pantalytics row, connected: after the confirmation. When

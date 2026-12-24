@@ -49,7 +49,7 @@ last section.
 | Pantalytics Apps lists our apps without an account | happy | e2e `catalog.py` | ✓ e2e, ? api (the read at install met a wrong stand-in address and nothing showed until a sync) |
 | Activate on a free app installs it in one step, no sign-in | happy | e2e `install_free.py`, test, `test_plain_errors` | ✓ e2e, ✓ test (19.0.1.16.0: GitHub unreachable says to check github.com, the exception goes to the log), ✓ pw (the sentence on the app page, the reason in the log); ✓ test (19.0.1.17.0: an answer from GitHub says it does not have this version), ✗ the same sentence for a 5xx or 429 from GitHub, where "does not have this version" is wrong |
 | Activate on a paid app asks to connect, then installs by itself; the approval lands on the app's own page, where it shows Installing | happy | e2e `install_paid.py`, test `test_pan_apps`; pw by hand | ✓ e2e, ✓ test (back to `/odoo/apps/<id>`, 19.0.1.16.0), ✓ pw (stub platform: Activate on Mail Pro, approve, back on Mail Pro's page in the same session) |
-| A newer release installs by itself, or through Update when that failed | happy, upgrade | e2e `update.py`, test | ✓ |
+| A newer release arrives by itself; Update is there until then or when it failed | happy, upgrade | e2e `update.py`, test | ✓ |
 | A download that is not the catalog's commit is refused on the card | error | e2e `verify_refused.py`, test | ✓ |
 | AI Pro installs its Python packages, asks for a restart, then finishes | happy, edge | e2e `install_ai.py`, `after_restart_ai.py` | ✓ |
 | Another database on the same data_dir: nothing changes and the card says why | edge, error | test `test_self_install` | ✓ test, ? e2e |
@@ -107,8 +107,8 @@ last section.
 
 | Flow | Kinds | Proof | Status |
 |---|---|---|---|
-| Settings, Pantalytics Apps: connections on top, then Anonymous Usage (Automatic Updates until 19.0.1.20) | UI | test `test_connections`, `test_settings_rows` | ✓ test (19.0.1.16.0: the GitHub row only where the platform adds repositories, as Add from GitHub), ✓ test + pw (19.0.1.18.0, 1440 and 390 px: not connected, only Pantalytics, Automatic Updates and Anonymous Usage; connected on an Odoo we do not host, no GitHub row) |
-| Automatic Updates was off before 19.0.1.21.0: a self-hosted Odoo keeps that and shows Update, a hosted one updates by itself | upgrade | test `test_pan_apps`, `test_self_install` | ✓ test |
+| Settings, section Apps (under General Settings), Pantalytics Apps: connections on top, then Anonymous Usage; no switch for updates and no explaining text | UI | test `test_connections`, `test_settings_rows` | ✓ test (19.0.1.21.0) |
+| Updates are always on: a server where they were switched off before is told to turn them on; a refusal does not stop the sync | happy, error | test `test_pan_apps` | ✓ test (19.0.1.21.0), hosted path not run against the real platform |
 
 ## Baseline 2026-12-16
 
