@@ -15,7 +15,7 @@ from unittest.mock import patch
 from lxml import etree
 
 from odoo.exceptions import RedirectWarning, UserError
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 from odoo.tools import file_open
 
 from ..models import link as link_module
@@ -152,6 +152,57 @@ class TestRepoAdd(PanAppsCase):
         self.assertEqual(
             action["params"]["next"], {"type": "ir.actions.act_window_close"}
         )
+
+    def _list(self, code=200, **answer):
+        self.platform.answers[platform.REPO_BRANCHES_PATH] = (code, answer)
+
+    def test_the_branch_is_chosen_from_githubs_list(self):
+        self._connect()
+        self._list(ok=True, repo=REPO, branches=["19.0", "dev"], branch="19.0")
+        self.platform.answers[platform.REPO_ADD_PATH] = (
+            200,
+            {"ok": True, "repo": REPO, "modules": [], "started": True},
+        )
+        with Form(self.env["pan.apps.repo.add"]) as form:
+            form.url = REPO
+            self.assertEqual(form.branch_id.name, "19.0")
+            rows = self.env["pan.apps.repo.branch"].search([("url", "=", REPO)])
+            self.assertEqual(rows.mapped("name"), ["19.0", "dev"])
+            form.branch_id = rows[1]
+        self.platform.calls.clear()
+        form.record.action_add()
+        self.assertEqual(
+            self.platform.calls[0][2],
+            {"db_uuid": self.uuid, "repo": REPO, "branch": "dev"},
+        )
+
+    def test_no_branch_for_this_odoo_has_to_be_chosen(self):
+        self._connect()
+        self._list(ok=True, repo=REPO, branches=["main"], branch="")
+        form = Form(self.env["pan.apps.repo.add"])
+        form.url = REPO
+        self.assertFalse(form.branch_id)
+        with self.assertRaisesRegex(AssertionError, "branch_id is a required"):
+            form.save()
+
+    def test_without_a_list_there_is_no_branch_to_choose(self):
+        self._connect()
+        for code, answer in (
+            (404, {}),  # a platform from before the list
+            (409, {"status": "github_not_connected", "message": "Private?"}),
+            (200, {"ok": True, "branches": None}),
+        ):
+            self._list(code, **answer)
+            form = Form(self.env["pan.apps.repo.add"])
+            form.url = REPO
+            self.assertFalse(form.has_branches, answer)
+            form.save()
+
+    def test_an_address_still_being_typed_asks_nothing(self):
+        self._connect()
+        self.platform.calls.clear()
+        Form(self.env["pan.apps.repo.add"]).url = "https://github.com/"
+        self.assertNotIn(platform.REPO_BRANCHES_PATH, self.platform.paths())
 
     def test_a_refusal_says_the_platforms_sentence(self):
         self._connect()
