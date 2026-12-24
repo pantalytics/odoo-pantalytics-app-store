@@ -76,6 +76,13 @@ the commit on disk is another one, another database updated the shared
 code: the cron upgrades this database's modules to it, since its
 code already changed. A failure is on the card. Every process loads the new Python (see `fresh_code`).
 
+**Code the host changed.** A host that pulls our code from git (Cloudpepper)
+upgrades the database itself, next to the running Odoo, and restarts on the
+new code also when that upgrade failed. When the code of one of our apps is
+newer than its database for `HOST_WAIT`, the cron upgrades it with Odoo's own
+upgrade (`_pan_host_unfinished`), once per version. A failure is on the card
+and in the log.
+
 Odoo.sh builds from the project's git repository, so code put next to it is
 gone at the next build: there the app is not installed, and the person is
 told to add its repository as a submodule. Odoo.sh is known by
@@ -93,6 +100,7 @@ import json
 import logging
 import os
 import shutil
+import time
 import uuid
 
 import psycopg2
@@ -103,6 +111,7 @@ from odoo.exceptions import UserError
 from odoo.modules.module import Manifest, adapt_version
 from odoo.service.server import cron_database_list
 from odoo.sql_db import connection_info_for
+from odoo.tools.parse_version import parse_version
 
 from . import fresh_code, platform, self_install
 from .link import Refusal
@@ -118,6 +127,12 @@ USAGE_ID_PARAM = "pan_apps.anonymous_id"
 FAILED_UPDATE_PARAM = "pan_apps.failed_update.%s"
 DB_COMMIT_PARAM = "pan_apps.db_commit.%s"
 FAILED_SHARED_PARAM = "pan_apps.failed_shared.%s"
+# Code newer than its database: since when ("<version> <timestamp>"), and the
+# version this Odoo already tried to upgrade to.
+HOST_SINCE_PARAM = "pan_apps.host_since.%s"
+HOST_TRIED_PARAM = "pan_apps.host_tried.%s"
+#: How long the host has to upgrade the database after it changed the code.
+HOST_WAIT = 180
 QUEUE_PARAM = "pan_apps.queued.%s"
 QUEUE_PREFIX = "pan_apps.queued."
 ATTEMPTS_PARAM = "pan_apps.attempts.%s"
@@ -634,11 +649,12 @@ class IrModuleModule(models.Model):
     def _pan_has_self_work(self, auto_update=False):
         """Anything for `_pan_self_work`: queued work, an interrupted module
         operation of ours, code another database updated, an automatic
-        update."""
+        update, an upgrade the host left undone."""
         return bool(
             self._pan_queued()
             or get_operation(self.env.cr)
             or self._pan_db_behind()
+            or self._pan_host_unfinished()
             or self._pan_auto_update_due(auto_update)
         )
 
@@ -803,6 +819,115 @@ class IrModuleModule(models.Model):
         self._pan_record_db_commits(names)
         self._pan_commit()
 
+    # ---- code the host changed -------------------------------------------
+
+    @api.model
+    def _pan_host_modules(self):
+        """Our installed modules whose code the host placed: the store's
+        apps, this module, and what stands in the same folder as one of
+        them (an app of several modules). {name: (database, code)}, the
+        versions."""
+        placed = self_install.placed_commits(addons_dir())
+        Module = self.sudo()
+        folders = set()
+        for app in Module.search(
+            [
+                ("state", "=", "installed"),
+                "|",
+                ("pan_store_key", "!=", False),
+                ("name", "=", "pan_apps"),
+            ]
+        ):
+            manifest = Manifest.for_addon(app.name, display_warning=False)
+            if manifest and app.name not in placed:
+                folders.add(os.path.dirname(os.path.realpath(manifest.path)))
+        names = {
+            name for folder in folders for name in os.listdir(folder)
+        } - placed.keys()
+        result = {}
+        for module in Module.search(
+            [("name", "in", list(names)), ("state", "=", "installed")]
+        ):
+            manifest = Manifest.for_addon(module.name, display_warning=False)
+            if not manifest or not module.latest_version:
+                continue
+            with contextlib.suppress(ValueError):
+                result[module.name] = (
+                    module.latest_version,
+                    adapt_version(manifest.get("version") or "1.0"),
+                )
+        return result
+
+    @api.model
+    def _pan_host_unfinished(self):
+        """{module: version on disk} of our modules the host brought new
+        code for without upgrading this database, `HOST_WAIT` after that was
+        first seen. A version already tried here waits for the next one."""
+        if on_odoo_sh() or self._pan_path() == "hosted":
+            return {}
+        Manifest._get_manifest_from_addons.cache_clear()
+        params = self.env["ir.config_parameter"].sudo()
+        now = int(time.time())
+        ready = {}
+        for name, (database, code) in self._pan_host_modules().items():
+            since = params.get_param(HOST_SINCE_PARAM % name)
+            if parse_version(code) <= parse_version(database):
+                if since:
+                    params.set_param(HOST_SINCE_PARAM % name, False)
+                continue
+            if params.get_param(HOST_TRIED_PARAM % name) == code:
+                continue
+            version, _sep, seen = (since or "").partition(" ")
+            if version != code or not seen.isdigit():
+                params.set_param(HOST_SINCE_PARAM % name, f"{code} {now}")
+            elif now - int(seen) >= HOST_WAIT:
+                ready[name] = code
+        return ready
+
+    @api.model
+    def _pan_finish_host_upgrade(self, unfinished):
+        """Upgrade these modules to the code the host put on disk. Tried is
+        written down first: an upgrade Odoo's time limit stops is not
+        started again every minute."""
+        modules = self.sudo().search([("name", "in", list(unfinished))])
+        names = modules.mapped("name")
+        params = self.env["ir.config_parameter"].sudo()
+        try:
+            self._pan_refuse_when_busy(exclude=names)
+        except Busy as error:
+            _logger.info("[Apps] finishing the host's update later: %s", error)
+            return
+        for name, version in unfinished.items():
+            params.set_param(HOST_TRIED_PARAM % name, version)
+        self._pan_commit()
+        _logger.info(
+            "[Apps] the host left the database behind the code of %s: upgrading",
+            ", ".join(names),
+        )
+        try:
+            # Not this module's own: this code is running.
+            purge_python([name for name in names if name != "pan_apps"])
+            modules._pan_odoo_upgrade()
+        except Busy as error:
+            _logger.info("[Apps] finishing the host's update later: %s", error)
+            self._pan_undo_transaction()
+            for name in unfinished:
+                params.set_param(HOST_TRIED_PARAM % name, False)
+        except Exception as error:  # noqa: BLE001 - shown on the card
+            _logger.exception(
+                "[Apps] upgrading %s to the code on disk failed", ", ".join(names)
+            )
+            self._pan_undo_transaction()
+            touched = modules | modules.downstream_dependencies()
+            for app in touched.filtered("pan_store_key"):
+                self._pan_fail(app.id, error)
+        else:
+            fresh = self.env["ir.module.module"].sudo()
+            fresh.search(
+                [("name", "in", names), ("pan_store_state", "=", "failed")]
+            ).write({"pan_store_state": "installed", "pan_store_error": False})
+        self._pan_commit()
+
     # ---- the cron's work -------------------------------------------------
 
     @api.model
@@ -830,6 +955,9 @@ class IrModuleModule(models.Model):
             behind = self._pan_db_behind()
             if behind:
                 self._pan_catch_up(behind)
+            unfinished = self._pan_host_unfinished()
+            if unfinished:
+                self._pan_finish_host_upgrade(unfinished)
             for name, operation in self._pan_queued().items():
                 self._pan_run_queued(name, operation)
             if auto:

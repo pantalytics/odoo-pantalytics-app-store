@@ -972,6 +972,101 @@ class TestSelfInstall(PanAppsCase):
         self.Module._cron_sync()
         self.assertEqual(len(self.upgrades), 1)
 
+    # --- code the host pulled ---
+
+    def _host_pulled(self, database="1.0.0", code="1.2.0"):
+        """The app in a git checkout of the host, its code newer than this
+        database, with a module of its own beside it."""
+        host = os.path.join(self.root, "host")
+        for name in ("pan_style_pro_test", "pan_beside_test"):
+            os.makedirs(os.path.join(host, name))
+            with open(os.path.join(host, name, "__manifest__.py"), "w") as handle:
+                handle.write(manifest(name, version=f"{SERIES}.{code}"))
+            with open(os.path.join(host, name, "__init__.py"), "w"):
+                pass
+        patcher = patch.object(odoo.addons, "__path__", [*odoo.addons.__path__, host])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        ir_module_module_self.reload_code_caches(self.addons)
+        self.Module.sudo().update_list()
+        modules = self.Module.search(
+            [("name", "in", ["pan_style_pro_test", "pan_beside_test"])]
+        )
+        modules.write({"state": "installed", "latest_version": f"{SERIES}.{database}"})
+        self.env.flush_all()
+        return modules
+
+    def _wait_for_the_host(self):
+        for param in self.params.search([("key", "=like", "pan_apps.host_since.%")]):
+            version, _sep, seen = param.value.partition(" ")
+            param.value = f"{version} {int(seen) - ir_module_module_self.HOST_WAIT}"
+
+    def test_an_upgrade_the_host_left_undone_is_finished_once(self):
+        self._no_automatic_updates()
+        self._host_pulled()
+        self._catalog()
+        self.Module._cron_sync()
+        self.assertEqual(self.upgrades, [], "the host gets its time first")
+        self._wait_for_the_host()
+        self.Module._cron_sync()
+        self.assertEqual(self.upgrades, [["pan_beside_test", "pan_style_pro_test"]])
+        self.Module._cron_sync()
+        self.assertEqual(len(self.upgrades), 1)
+
+    def test_an_upgrade_the_host_finished_is_left_alone(self):
+        self._no_automatic_updates()
+        modules = self._host_pulled()
+        self._catalog()
+        self.Module._cron_sync()
+        modules.write({"latest_version": f"{SERIES}.1.2.0"})
+        self._wait_for_the_host()
+        self.Module._cron_sync()
+        self.assertEqual(self.upgrades, [])
+        self.assertFalse(
+            self.params.search([("key", "=like", "pan_apps.host_since.%")])
+        )
+
+    def test_older_code_of_the_host_is_not_an_upgrade(self):
+        self._no_automatic_updates()
+        self._host_pulled(database="1.3.0")
+        self._catalog()
+        self._wait_for_the_host()
+        self.assertEqual(self.Module._pan_host_unfinished(), {})
+
+    def test_a_failed_finish_is_on_the_card_and_waits_for_the_next_version(self):
+        self._no_automatic_updates()
+        self._host_pulled()
+        record = self._catalog()
+        self.Module._cron_sync()
+        self._wait_for_the_host()
+        self.install_error = Exception("a view does not validate")
+        logger = "odoo.addons.pan_apps.models.ir_module_module_self"
+        with self.assertLogs(logger, "ERROR") as logs:
+            self.Module._cron_sync()
+        self.assertIn("a view does not validate", "".join(logs.output))
+        self.assertEqual(record.pan_store_state, "failed")
+        self.assertIn("a view does not validate", record.pan_store_error)
+        self.Module._cron_sync()
+        self.assertEqual(len(self.upgrades), 1)
+
+    def test_a_busy_odoo_finishes_the_host_upgrade_later(self):
+        self._no_automatic_updates()
+        self._host_pulled()
+        self._catalog()
+        self.Module._cron_sync()
+        self._wait_for_the_host()
+        self.install_error = ir_module_module_self.Busy("busy")
+        self.Module._cron_sync()
+        self.install_error = None
+        self.Module._cron_sync()
+        self.assertEqual(len(self.upgrades), 2)
+
+    def test_the_platform_host_upgrades_by_itself(self):
+        self._host_pulled()
+        self._connect()
+        self.assertEqual(self.Module._pan_path(), "hosted")
+        self.assertEqual(self.Module._pan_host_unfinished(), {})
+
     # --- shared dependencies ---
 
     def test_a_dependency_another_app_placed_is_kept(self):
