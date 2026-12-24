@@ -103,6 +103,7 @@
               "python": {},
               "python_lock": true
             },
+            "version": "",
             "plan": "",
             "usage": "",
             "manage_url": "https://mcp.pantalytics.test/admin/instance/7/apps/mail_pro"
@@ -147,6 +148,7 @@
               "python": {},
               "python_lock": true
             },
+            "version": "",
             "plan": "",
             "usage": "",
             "manage_url": "https://mcp.pantalytics.test/admin/instance/7/apps/mail_pro"
