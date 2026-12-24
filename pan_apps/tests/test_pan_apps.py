@@ -285,6 +285,40 @@ class TestPanApps(PanAppsCase):
             self._record().button_install()
         self.assertEqual(self._record().state, "uninstalled")
 
+    # --- an app whose code came with another app's repository ---
+
+    def _code_here(self, **depends):
+        """Only these modules have code here, each with what it needs."""
+        found = {name: {"depends": needs} for name, needs in depends.items()}
+        return patch(
+            "odoo.addons.pan_apps.models.ir_module_module.Manifest.for_addon",
+            lambda name, **_kw: found.get(name),
+        )
+
+    def test_code_here_without_what_it_needs_goes_through_the_platform(self):
+        """2026-12-24, a new hosted Odoo: Dutch bookkeeping came with Open
+        Accounting's repository, and Activate said that a module it depends on
+        "is not available in your system"."""
+        self._connect()
+        record = self._record()
+        with self._code_here(pan_style_pro_test=["between"], between=["oca_module"]):
+            record.button_immediate_install()
+        self.assertEqual(self.platform.calls[-1][1], platform.INSTALL_PATH)
+        self.assertEqual(record.pan_store_state, "installing")
+
+    def test_code_here_with_all_it_needs_is_odoo_s_own_install(self):
+        self._connect()
+        record = self._record()
+        with self._code_here(pan_style_pro_test=["base"], base=[]):
+            self.assertFalse(record._pan_from_store())
+
+    def test_an_odoo_of_your_own_asks_the_platform_nothing_for_it(self):
+        self._connect()
+        record = self._record()
+        self.params.set_param("pan_apps.hosted", "0")
+        with self._code_here(pan_style_pro_test=["oca_module"]):
+            self.assertFalse(record._pan_from_store())
+
     # --- before the Odoo is connected: the public catalog ---
 
     def test_not_connected_shows_our_apps_from_the_public_catalog(self):
