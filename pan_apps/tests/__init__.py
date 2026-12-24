@@ -7,6 +7,7 @@ from . import (
     test_contract,  # noqa: F401
     test_curated,  # noqa: F401
     test_disconnect,  # noqa: F401
+    test_disconnect_rights,  # noqa: F401
     test_ideas,  # noqa: F401
     test_js_imports,  # noqa: F401
     test_listing,  # noqa: F401
