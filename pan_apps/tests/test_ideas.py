@@ -132,9 +132,9 @@ class TestIdeas(TransactionCase):
         calls = len(self.platform.calls)
         action = self.Idea.action_open()
         self.assertEqual(action["res_model"], "pan.apps.idea")
-        self.assertIn("Connect this Odoo", action["help"])
+        self.assertIn("Not Connected", action["help"])
         self.assertEqual(len(self.platform.calls), calls)
-        with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
+        with self.assertRaisesRegex(RedirectWarning, "Not connected"):
             self.Idea.action_propose()
 
     def test_no_answer_still_opens_the_list_it_has(self):
@@ -186,17 +186,17 @@ class TestIdeas(TransactionCase):
         self.platform.ideas.append(_idea(2, "Helpdesk merge"))
         self.Idea.action_open()
         other = self.Idea.search([("idea_id", "=", 2)])
-        with self.assertRaisesRegex(UserError, "already voted this week"):
+        with self.assertRaisesRegex(UserError, "Already voted this week"):
             other.action_vote()
 
     def test_a_refused_vote_shows_the_sentence(self):
         self.Idea.action_open()
         idea = self.Idea.search([("idea_id", "=", 1)])
         for status, code, sentence in (
-            ("voted_this_week", 409, "already voted this week"),
+            ("voted_this_week", 409, "Already voted this week"),
             ("not_paying", 403, "paid plan"),
-            ("closed", 409, "has closed"),
-            ("staging", 403, "is a copy"),
+            ("closed", 409, "is closed"),
+            ("staging", 403, "staging database"),
         ):
             self.platform.answers[platform.IDEAS_VOTE_PATH] = (code, {"status": status})
             with self.assertRaisesRegex(UserError, sentence):
@@ -273,8 +273,8 @@ class TestIdeas(TransactionCase):
         with self.assertRaisesRegex(UserError, "5 to 120 characters"):
             wizard.action_propose()
         for status, code, sentence in (
-            ("about", 422, "what the idea is about"),
-            ("steward_unconfigured", 503, "not open yet"),
+            ("about", 422, "Fill in About"),
+            ("steward_unconfigured", 503, "not available yet"),
         ):
             self.platform.answers[platform.IDEAS_PROPOSE_PATH] = (
                 code,
@@ -315,9 +315,9 @@ class TestIdeas(TransactionCase):
         )
         idea = self.Idea.search([("idea_id", "=", 1)])
         calls = len(self.platform.calls)
-        with self.assertRaisesRegex(UserError, "is a copy"):
+        with self.assertRaisesRegex(UserError, "staging database"):
             idea.action_vote()
-        with self.assertRaisesRegex(UserError, "is a copy"):
+        with self.assertRaisesRegex(UserError, "staging database"):
             self.Idea.action_propose()
         self.assertEqual(len(self.platform.calls), calls)
         self.Idea.action_open()

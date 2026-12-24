@@ -147,7 +147,7 @@ class TestRepoAdd(PanAppsCase):
         self.assertEqual(action["tag"], "display_notification")
         self.assertEqual(
             action["params"]["message"],
-            "Added acme/odoo-addons. Its apps are in Find More Apps.",
+            "acme/odoo-addons added",
         )
         self.assertEqual(
             action["params"]["next"], {"type": "ir.actions.act_window_close"}
@@ -266,10 +266,10 @@ class TestRepoAdd(PanAppsCase):
         self.assertEqual(self.platform.calls, [])
 
     def test_not_connected_says_connect_first(self):
-        with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
+        with self.assertRaisesRegex(RedirectWarning, "Not connected"):
             self._wizard(REPO).action_add()
         self._connect().status = "revoked"
-        with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
+        with self.assertRaisesRegex(RedirectWarning, "Not connected"):
             self._wizard(REPO).action_add()
         self.assertNotIn(platform.REPO_ADD_PATH, self.platform.paths())
 
@@ -277,7 +277,7 @@ class TestRepoAdd(PanAppsCase):
         self._connect()
         self.params.set_param("database.is_neutralized", True)
         self.platform.calls.clear()
-        with self.assertRaisesRegex(UserError, "copy"):
+        with self.assertRaisesRegex(UserError, "staging database"):
             self._wizard(REPO).action_add()
         self.assertEqual(self.platform.calls, [])
 
@@ -420,7 +420,7 @@ class TestRepoAddWizard(PanAppsCase):
         arch = self._form()
         self.assertIn('string="Add from GitHub"', arch)
         self.assertIn('placeholder="https://github.com/..."', arch)
-        self.assertIn("For a private repository, connect GitHub first.", arch)
+        self.assertIn("GitHub: Not Connected", arch)
         self.assertIn('string="Connect GitHub"', arch)
         footer = arch[arch.index("<footer") :]
         self.assertLess(footer.index('string="Add"'), footer.index('string="Cancel"'))
@@ -446,7 +446,7 @@ class TestRepoAddWizard(PanAppsCase):
         wizard = self.env["pan.apps.repo.add"].create({})
         self.assertEqual(
             wizard.github_note,
-            "GitHub connected as acme, acme-labs. Private repositories work too.",
+            "GitHub: Connected as acme, acme-labs",
         )
 
     def test_not_connected_has_no_connected_line(self):

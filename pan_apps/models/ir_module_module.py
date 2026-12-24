@@ -59,7 +59,11 @@ CATALOG_READ_PARAM = "pan_apps.catalog_read"
 #: When a store read last failed: a refusal (a copy's 403 `staging`, a
 #: host that is down) is tried again an hour later, not every minute.
 SYNC_TRIED_PARAM = "pan_apps.sync_tried"
-COPY_MESSAGE = "This database is a copy. Install apps on the production database."
+#: The sentence `last_error` still holds from before 19.0.1.24.0.
+NOT_HOSTED_BEFORE = (
+    "Pantalytics does not host this Odoo, so it cannot install apps here."
+)
+COPY_MESSAGE = "This is a staging database. Install apps on production."
 
 
 def _is_url(icon):
@@ -158,7 +162,7 @@ class IrModuleModule(models.Model):
             # Nor does the platform add a repository to it.
             link._pan_keep_repo_add({"repo_add": "not_hosted"})
             vals = {"last_sync": fields.Datetime.now()}
-            if link.last_error == REFUSALS["not_hosted"]:
+            if link.last_error in (REFUSALS["not_hosted"], NOT_HOSTED_BEFORE):
                 vals["last_error"] = False
             link.sudo().write(vals)
             return
@@ -423,7 +427,7 @@ class IrModuleModule(models.Model):
         Odoo's own Install refuses anyone else (`assert_log_admin_access`).
         Asked before any path is chosen, so no work is queued first."""
         if not self.env.su and not self.env.user.has_group("base.group_system"):
-            raise AccessError(_("Only an administrator can install or update apps."))
+            raise AccessError(_("Only administrators can install or update apps."))
 
     def _pan_refuse_on_copy(self):
         if self.env["pan.apps.link"].is_copy():
@@ -436,9 +440,7 @@ class IrModuleModule(models.Model):
             "tag": "display_notification",
             "params": {
                 "title": _("Installing %s", names),
-                "message": _(
-                    "This takes a few minutes. Odoo restarts once to load it."
-                ),
+                "message": _("Odoo restarts once. This takes a few minutes."),
                 "type": "info",
                 "sticky": False,
                 # Only the cards again: the search the person typed stays,
@@ -494,9 +496,7 @@ class IrModuleModule(models.Model):
         if ours and ours == self:
             return ours._pan_install()
         if ours:
-            raise UserError(
-                _("Install %s on its own first.", ", ".join(ours.mapped("shortdesc")))
-            )
+            raise UserError(_("Install %s first.", ", ".join(ours.mapped("shortdesc"))))
         return super().button_immediate_install()
 
     def button_install(self):
@@ -532,8 +532,7 @@ class IrModuleModule(models.Model):
             return
         if not synced and not self._pan_sync_guarded():
             message = _(
-                "Pantalytics did not answer, so %s was not installed. "
-                "Press Activate again in a minute.",
+                "%s was not installed: Pantalytics did not answer. Try again in a minute.",
                 module.shortdesc or module.name,
             )
             link = self._pan_connected()

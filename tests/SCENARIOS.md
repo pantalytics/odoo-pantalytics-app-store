@@ -238,3 +238,8 @@ last section.
   stand-in proxy for the 502 case; screenshots in
   `shots/odoo-pantalytics-app-store/stable/`.
 
+- **Shorter texts (19.0.1.24.0).** Every sentence on a pan_apps screen went
+  back to standard Odoo words; the sentences quoted in the rows above are the
+  ones of the version named there. Tests: the whole module suite, with the new
+  sentences. A refusal stored in `last_error` before this version
+  (`not_hosted`) is still recognised by the next sync.

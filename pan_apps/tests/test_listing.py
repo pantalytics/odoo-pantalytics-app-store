@@ -48,7 +48,7 @@ class TestListing(PanAppsCase):
         self._connect()
         base_setup = self.Module.search([("name", "=", "base_setup")])
         self.assertEqual(base_setup.pan_installs, 2300)
-        self.assertIn("Not enough ratings", base_setup.pan_page_html)
+        self.assertIn("Too few", base_setup.pan_page_html)
         self.assertEqual(base_setup.pan_card_line, "2.3K installs")
 
     def test_a_listing_with_nonsense_is_left_empty(self):
@@ -76,7 +76,7 @@ class TestListing(PanAppsCase):
         self._connect()
         record = self._record()
         page = record.pan_page_html
-        for text in ("Pro", "42 of 1000 mails today", "Manage plan"):
+        for text in ("Pro", "42 of 1000 mails today", "Manage Plan"):
             self.assertIn(text, page)
         self.assertEqual(record.pan_card_line, "Paid")
 
