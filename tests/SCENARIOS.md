@@ -23,6 +23,7 @@ last section.
 | An administrator opens Apps and sees Odoo's apps and ours, nothing technical | happy, UI | test `test_curated` | ✓ |
 | Developer mode shows Odoo's full list and the links to apps.odoo.com | edge, rights | test `test_curated` | ✓ |
 | A search in Apps that finds nothing offers Find More Apps | edge, UI | test `test_apps_icon` | ✓ |
+| Upgrading pan_apps gives the Apps tile the icon of now, also where Odoo stored an older one | upgrade | by hand: 19.0.1.21.0 upgraded to 19.0.1.23.0, the stored picture is the new file | ✓ |
 | Uninstalling pan_apps gives Apps its own icon and text back | upgrade | test `test_apps_icon` | ✓ |
 | Activate on an app whose code came with another app's repository fetches the modules it still needs (Dutch bookkeeping after Open Accounting) | edge | test `test_pan_apps` | ✓ test (19.0.1.21.1); hosted: failed on 19.0.1.21.0 (2026-12-24) |
 | A hurried user finds an app by searching, not browsing | UI | hurried | ✓ hurried (verify iteration 3, 19.0.1.18.0, a fresh agent on the screen only: searched in Apps, Find More Apps, Connect, approve, back with the words still in the box and the search run; 3 clicks, confusion 1, paused at "Signed In" where it expected "Connected"); ✓ test + pw (stable pass, 19.0.1.19.0: after Connect the line reads "Connected. This Odoo is connected to company-a.com.", 1440 and 390 px) |
@@ -49,7 +50,7 @@ last section.
 |---|---|---|---|
 | Pantalytics Apps lists our apps without an account | happy | e2e `catalog.py` | ✓ e2e, ? api (the read at install met a wrong stand-in address and nothing showed until a sync) |
 | Activate on a free app installs it in one step, no sign-in | happy | e2e `install_free.py`, test, `test_plain_errors` | ✓ e2e, ✓ test (19.0.1.16.0: GitHub unreachable says to check github.com, the exception goes to the log), ✓ pw (the sentence on the app page, the reason in the log); ✓ test (19.0.1.17.0: an answer from GitHub says it does not have this version), ✗ the same sentence for a 5xx or 429 from GitHub, where "does not have this version" is wrong |
-| Activate on a paid app asks to connect, then installs by itself; the approval lands on the app's own page, where it shows Installing | happy | e2e `install_paid.py`, test `test_pan_apps`; pw by hand | ✓ e2e, ✓ test (back to `/odoo/apps/<id>`, 19.0.1.16.0), ✓ pw (stub platform: Activate on Mail Pro, approve, back on Mail Pro's page in the same session) |
+| Activate on a paid app asks to connect, then installs by itself; the approval lands on the app's own page, where it shows Installing | happy | e2e `install_paid.py`, test `test_pan_apps`; pw by hand | ✓ e2e, ✓ test (back to `/odoo/apps/<id>`, 19.0.1.16.0), ✓ pw (stub platform: Activate on Mail Pro, approve, back on Mail Pro's page in the same session), ✓ e2e `e2e_mail_pro_activate.sh` on 18, 19 and 20 (19.0.1.23.1: the page says Installing instead of Activate and turns into installed without a reload) |
 | A newer release arrives by itself; Update is there until then or when it failed | happy, upgrade | e2e `update.py`, test | ✓ |
 | A download that is not the catalog's commit is refused on the card | error | e2e `verify_refused.py`, test | ✓ |
 | AI Pro installs its Python packages, asks for a restart, then finishes | happy, edge | e2e `install_ai.py`, `after_restart_ai.py` | ✓ |
