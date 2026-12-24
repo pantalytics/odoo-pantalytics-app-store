@@ -153,6 +153,7 @@ def main():
         run = Run(page, base, args.shots)
         # The catalog's name, then the manifest's once it is installed.
         card = '.o_kanban_record:has([title^="Mail Pro"])'
+        form = ".o_module_form"
         state = {}
 
         def login():
@@ -251,9 +252,10 @@ def main():
             return f"{shot} landed on {page.url}; pan_apps {link['status']}; notifications {note}"
 
         def installed():
-            """Mail Pro installs in the cron. A person watches the card they
-            landed on, which says Installing, and does not reload: the card
-            has to turn into Installed by itself (pan_apps' poll)."""
+            """Mail Pro installs in the cron. A person watches what they landed
+            on, the app's own page or its card, which says Installing, and
+            does not reload: it has to turn into installed by itself
+            (pan_apps' poll). The page says so with Uninstall."""
             start = state.get("landed_at", time.monotonic())
             screens, last = [], None
             on_db_installed = None
@@ -262,7 +264,16 @@ def main():
                 mod = run.module()
                 if page.query_selector(card):
                     text = run.visible_text(card)
+                    done = "Installed" in text
+                elif page.query_selector(form):
+                    text = run.visible_text(form, 300)
+                    done = "Uninstall" in text
+                    if "Activate" in text:
+                        raise AssertionError(
+                            f"the app's page offers Activate while it installs: {text}"
+                        )
                 else:
+                    done = False
                     text = f"[no Mail Pro card on {page.url}] " + run.visible_text(
                         ".o_content", 160
                     )
@@ -277,7 +288,7 @@ def main():
                     if on_db_installed is None:
                         on_db_installed = time.monotonic() - start
                     # Installed, and no line left over from the wait.
-                    if "Installed" in text and "tried again" not in text:
+                    if done and "again on its own" not in text:
                         break
                     if time.monotonic() - start - on_db_installed > 20:
                         raise AssertionError(
