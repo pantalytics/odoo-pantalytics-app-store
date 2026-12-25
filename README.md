@@ -161,6 +161,41 @@ port carries the series' version and only what that series needs:
 `ir.config_parameter` getters on 20, and an anchor or two in the Apps
 kanban. `tools/ci_test.sh` takes the Odoo image from the manifest's series.
 
+## Release gate
+
+Every Pantalytics Odoo app runs the same check on its pull requests:
+`tools/release_gate.py`, through `.github/workflows/release-gate.yml`. A host
+can bring new code without upgrading the database, so a change must:
+
+1. raise the `version` of every module it touches;
+2. mark a new column on a model it does not define (`res.partner`,
+   `ir.module.module`) as `prefetch=False`, so an Odoo that missed the upgrade
+   keeps working. A field that already exists there: end its first line with
+   `# release-gate: existing column`. A higher version does not replace this:
+   with an ordinary column CloudPepper skips the upgrade, version or not;
+3. create a new column on such a model in a pre-migrate when it has a default
+   or a stored compute. Filling it during the upgrade fails as soon as a cron
+   writes the same rows.
+
+Each rule comes from an outage repeated on a CloudPepper test database
+(2026-12-25, `pantalytics/cloudpepper-upgrade-repro`). The gate does not see
+code that fails to load, or a view that breaks the upgrade: only a test that
+installs the app does.
+
+In another app's repository:
+
+```yaml
+name: Release gate
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  release-gate:
+    uses: pantalytics/odoo-pantalytics-app-store/.github/workflows/release-gate.yml@main
+```
+
+A change to the gate reaches every app as soon as it is on `main` here.
+
 ## License
 
 LGPL-3.0. See `LICENSE`. LGPL rather than AGPL so that apps under another
