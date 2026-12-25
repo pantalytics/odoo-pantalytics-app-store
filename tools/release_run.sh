@@ -45,10 +45,16 @@ docker run --rm --network "$NAME" --user root --entrypoint bash \
     -e PGHOST="$NAME-db" -e PGUSER=odoo -e PGPASSWORD=odoo -e PYTHONDONTWRITEBYTECODE=1 \
     -e LC_ALL=C.UTF-8 \
     "odoo:$SERIES" -c '
+        ODOO=odoo
         if [ -f /work/new/requirements.txt ]; then
-            pip3 install -q --break-system-packages -r /work/new/requirements.txt
+            # A venv over the packages of Debian: pip cannot replace those in place.
+            python3 -m venv --without-pip --system-site-packages /opt/venv &&
+                /opt/venv/bin/python -m pip install -q -r /work/new/requirements.txt || exit 1
+            printf "#!/bin/sh\nexec /opt/venv/bin/python /usr/bin/odoo \"\$@\"\n" >/usr/local/bin/odoo-venv
+            chmod +x /usr/local/bin/odoo-venv
+            ODOO=odoo-venv
         fi
         pip3 install -q --break-system-packages --ignore-installed playwright==1.56.0
         playwright install --with-deps --only-shell chromium >/dev/null
-        python3 /tools/release_run.py --old /work/old --new /work/new --path /work/apps \
+        python3 /tools/release_run.py --odoo "$ODOO" --old /work/old --new /work/new --path /work/apps \
             --path /usr/lib/python3/dist-packages/odoo/addons "$@"' trial "$@"
