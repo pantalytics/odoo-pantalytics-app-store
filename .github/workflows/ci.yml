@@ -35,6 +35,8 @@ jobs:
         with:
           fetch-depth: 0
       - run: tools/ci_test.sh --mode=upgrade
+      # The same release with this code and no -u, as a host can leave it.
+      - run: tools/ci_test.sh --mode=behind
 
   e2e:
     # The store on a self-hosted Odoo, end to end: docs/plans/self-hosted.md.
