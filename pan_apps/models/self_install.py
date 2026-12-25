@@ -92,12 +92,11 @@ MAX_UNPACKED = 1024 * 1024 * 1024
 DOWNLOAD_TIMEOUT = (10, 120)
 #: On the app's card when the archive did not come: the reason is logged.
 NO_DOWNLOAD = (
-    "This Odoo could not download the app from GitHub. "
-    "Check that it can reach github.com, then try again."
+    "Download failed. Check that this server can reach github.com, then try again."
 )
 #: GitHub answered, but not with the archive: no such version, or no access.
 #: The network is fine, so the sentence does not send anyone to check it.
-NOT_ON_GITHUB = "GitHub does not have this version of the app. Try again later."
+NOT_ON_GITHUB = "Version not found on GitHub. Try again later."
 PIP_TIMEOUT = 900
 COMMIT_FILE = ".pan_commit"
 SOURCE_FILE = ".pan_source"
@@ -209,7 +208,7 @@ def ensure_writable(path):
             pass
     if not os.access(path, os.W_OK):
         raise SelfInstallError(
-            f"Odoo cannot write its addons folder {path}. Give the user Odoo runs as write access to it."
+            f"No write access to {path}. Give the user Odoo runs as write access."
         )
 
 
@@ -223,9 +222,7 @@ def parse_repo(url):
         raise SelfInstallError(f"{url!r} is not a GitHub repository.")
     owner = match.group(1)
     if owner.lower() not in {allowed.lower() for allowed in ALLOWED_OWNERS}:
-        raise SelfInstallError(
-            f"{url} is not a repository of Pantalytics or the OCA; this Odoo takes no code from it."
-        )
+        raise SelfInstallError(f"{url} is not a repository of Pantalytics or the OCA.")
     return owner, match.group(2)
 
 
@@ -241,12 +238,10 @@ def archives(source, series):
     """[(owner, repo, commit)] to download for this series: the app's
     repository first, then the ones it requires."""
     if not isinstance(source, dict):
-        raise SelfInstallError(
-            "Pantalytics did not say where this app's code is. Refresh Apps and try again."
-        )
+        raise SelfInstallError("No source for this app. Refresh Apps and try again.")
     commit = commit_for(source, series)
     if not commit:
-        raise SelfInstallError(f"This app is not available for Odoo {series}.")
+        raise SelfInstallError(f"Not available for Odoo {series}.")
     result = [(*parse_repo(source.get("repo")), commit)]
     for entry in source.get("requires") or []:
         if not isinstance(entry, dict):
@@ -434,7 +429,7 @@ def closure(app, found, known):
                 todo.append(dep)
             elif not known(dep):
                 raise SelfInstallError(
-                    f"{name} needs the module {dep}, which is in none of its repositories."
+                    f"{name} needs {dep}, which is in none of its repositories."
                 )
     return order
 
@@ -742,9 +737,8 @@ def union_lock(label, parsed, others):
         name, version, entry = clash
         if firm and entry[4] is None:
             raise SelfInstallError(
-                f"{label} needs {entry[0]}=={entry[1]}, and {app}, installed on this server, "
-                f"needs {name}=={version}. The apps of one server share one set of Python "
-                f"packages, so {label} cannot be installed next to {app}."
+                f"Python packages conflict: {label} needs {entry[0]}=={entry[1]}, "
+                f"{app} on this server needs {name}=={version}."
             )
         _logger.warning(
             "[Apps] the Python packages of %s are left out of the set: %s==%s clashes with %s==%s of %s.",

@@ -10,6 +10,10 @@
 # default origin/<series>, the release branch), then upgrades it to this
 # checkout with -u and runs the tests there: the migrations run somewhere
 # before a customer's database.
+#
+# --mode=behind installs that release too, then runs this checkout on it
+# WITHOUT -u: a host that brought the code and did not upgrade. The modules
+# must stay readable and our cron must finish the upgrade (tools/behind.py).
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 mode=fresh
@@ -17,7 +21,8 @@ for arg in "$@"; do
   case "$arg" in
     --mode=fresh) mode=fresh ;;
     --mode=upgrade) mode=upgrade ;;
-    *) echo "usage: $0 [--mode=fresh|--mode=upgrade]" >&2; exit 2 ;;
+    --mode=behind) mode=behind ;;
+    *) echo "usage: $0 [--mode=fresh|--mode=upgrade|--mode=behind]" >&2; exit 2 ;;
   esac
 done
 series="$(python3 -c "import ast;print('.'.join(ast.literal_eval(open('$here/pan_apps/__manifest__.py').read())['version'].split('.')[:2]))")"
@@ -56,16 +61,26 @@ odoo_run() {
 
 install="-i"
 server_url=""
-if [[ "$mode" == upgrade ]]; then
+if [[ "$mode" != fresh ]]; then
   base_ref="${BASE_REF:-origin/$series}"
   base="$(mktemp -d)"
   trap 'cleanup; rm -rf "$base"' EXIT
   git -C "$here" archive "$base_ref" pan_apps | tar -x -C "$base"
   chmod -R a+rX "$base"
-  echo "Installing pan_apps as on $base_ref, then upgrading to this checkout."
+  echo "Installing pan_apps as on $base_ref, then $mode with this checkout."
   # The install reads the catalog: never from production, nothing answers here.
   server_url="http://127.0.0.1:9"
   odoo_run "$base" -i pan_apps,hr --stop-after-init
+  if [[ "$mode" == behind ]]; then
+    docker run --rm -i --network "$net" -v "$here:/mnt/extra-addons:ro" \
+      -e PAN_APPS_SERVER_URL="$server_url" \
+      -e HOST="$net-db" -e USER=odoo -e PASSWORD=odoo "$odoo_image" \
+      odoo shell -d ci --no-http \
+      --addons-path=/usr/lib/python3/dist-packages/odoo/addons,/mnt/extra-addons \
+      < "$here/tools/behind.py" 2>&1 | tee "$log"
+    grep -q "^behind: ok" "$log"
+    exit
+  fi
   server_url=""
   install="-u"
 fi

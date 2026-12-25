@@ -1,12 +1,17 @@
 from . import (
+    test_address,  # noqa: F401
     test_apps_icon,  # noqa: F401
+    test_behind,  # noqa: F401
     test_busy,  # noqa: F401
     test_carried,  # noqa: F401
+    test_checking,  # noqa: F401
+    test_confirm,  # noqa: F401
     test_connect,  # noqa: F401
     test_connections,  # noqa: F401
     test_contract,  # noqa: F401
     test_curated,  # noqa: F401
     test_disconnect,  # noqa: F401
+    test_disconnect_rights,  # noqa: F401
     test_ideas,  # noqa: F401
     test_js_imports,  # noqa: F401
     test_listing,  # noqa: F401
@@ -24,4 +29,5 @@ from . import (
     test_sign_in_button,  # noqa: F401
     test_store_robust,  # noqa: F401
     test_store_search,  # noqa: F401
+    test_wait_turn,  # noqa: F401
 )

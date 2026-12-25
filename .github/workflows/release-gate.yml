@@ -1,0 +1,36 @@
+# The release gate of every Pantalytics Odoo app (README, Release gate).
+# Another repository calls it:
+#
+#   jobs:
+#     release-gate:
+#       uses: pantalytics/odoo-pantalytics-app-store/.github/workflows/release-gate.yml@main
+name: Release gate
+
+on:
+  workflow_call:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    env:
+      BASE: origin/${{ github.base_ref }}
+      SERIES: ${{ contains(fromJSON('["18.0", "20.0"]'), github.base_ref) && github.base_ref || '19.0' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # The gate itself, and pan_apps for the apps that depend on it.
+      - uses: actions/checkout@v7
+        with:
+          repository: pantalytics/odoo-pantalytics-app-store
+          ref: ${{ github.repository == 'pantalytics/odoo-pantalytics-app-store' && github.sha || 'main' }}
+          path: .release-gate
+      - name: What the source shows
+        run: python3 .release-gate/tools/release_gate.py "$BASE"
+      - name: The old database with the new code, then the upgrade
+        run: .release-gate/tools/release_run.sh "$BASE" "$SERIES"

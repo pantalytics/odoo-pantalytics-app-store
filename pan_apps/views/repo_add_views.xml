@@ -16,7 +16,7 @@
                 <field name="github_state" invisible="1"/>
                 <field name="github_url" invisible="1"/>
                 <p class="text-muted mb-0 o_pan_apps_github_connected" invisible="github_state != 'connected'"><field name="github_note" class="d-inline" readonly="1"/></p>
-                <p class="text-muted mb-0 o_pan_apps_github_not_connected" invisible="github_state != 'not_connected'">For a private repository, connect GitHub first.
+                <p class="text-muted mb-0 o_pan_apps_github_not_connected" invisible="github_state != 'not_connected'">GitHub: Not Connected
                     <button name="action_connect_github" type="object" class="btn btn-link p-0 align-baseline o_pan_apps_connect_github" string="Connect GitHub"/></p>
                 <footer>
                     <button name="action_add" type="object" string="Add" class="btn-primary"/>

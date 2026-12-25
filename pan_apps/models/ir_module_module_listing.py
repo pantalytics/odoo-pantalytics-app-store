@@ -68,7 +68,9 @@ class IrModuleModule(models.Model):
     pan_price = fields.Char("Price", readonly=True, copy=False)
     pan_plan = fields.Char("Plan", readonly=True, copy=False)
     pan_usage = fields.Char("Usage", readonly=True, copy=False)
-    pan_manage_url = fields.Char("Manage plan", readonly=True, copy=False)
+    pan_manage_url = fields.Char(
+        "Manage Plan", readonly=True, copy=False, prefetch=False
+    )
     pan_page_html = fields.Html(
         compute="_compute_pan_page_html", sanitize=False, readonly=True
     )
@@ -167,7 +169,7 @@ class IrModuleModule(models.Model):
                 )
             )
         else:
-            cells.append((self.env._("Ratings"), "–", self.env._("Not enough ratings")))
+            cells.append((self.env._("Ratings"), "–", self.env._("Too few")))
         if self.pan_installs:
             cells.append(
                 (
@@ -189,7 +191,7 @@ class IrModuleModule(models.Model):
             cells.append((self.env._("Size"), human_size(size), ""))
         if self.category_id:
             cells.append((self.env._("Category"), self.category_id.name, ""))
-        cells.append((self.env._("Made by"), self.author or "–", self.license or ""))
+        cells.append((self.env._("Author"), self.author or "–", self.license or ""))
         return cells
 
     @api.depends(
@@ -257,7 +259,7 @@ class IrModuleModule(models.Model):
         if self.pan_manage_url and self.env.user.has_group("base.group_system"):
             cells += '<a class="btn btn-secondary" href="%s" target="_blank">%s</a>' % (
                 escape(self.pan_manage_url),
-                escape(self.env._("Manage plan")),
+                escape(self.env._("Manage Plan")),
             )
         return f'<div class="pan_plan">{cells}</div>' if cells else ""
 
