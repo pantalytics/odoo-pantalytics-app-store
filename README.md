@@ -213,6 +213,9 @@ jobs:
     uses: pantalytics/odoo-pantalytics-app-store/.github/workflows/release-gate.yml@main
 ```
 
+A workflow that pushes a release branch itself, without a pull request, runs the
+gate first and names that branch: `with: {base: '19.0'}`.
+
 A change to the gate reaches every app as soon as it is on `main` here.
 
 ## License

@@ -8,6 +8,11 @@ name: Release gate
 
 on:
   workflow_call:
+    inputs:
+      base:
+        description: The branch to compare with, when a push and not a pull request runs the gate.
+        type: string
+        default: ''
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
@@ -18,8 +23,8 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     env:
-      BASE: origin/${{ github.base_ref }}
-      SERIES: ${{ contains(fromJSON('["18.0", "20.0"]'), github.base_ref) && github.base_ref || '19.0' }}
+      BASE: origin/${{ inputs.base || github.base_ref }}
+      SERIES: ${{ contains(fromJSON('["18.0", "20.0"]'), inputs.base || github.base_ref) && (inputs.base || github.base_ref) || '19.0' }}
     steps:
       - uses: actions/checkout@v7
         with:
