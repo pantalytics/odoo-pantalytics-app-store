@@ -15,7 +15,7 @@ from unittest.mock import patch
 from lxml import etree
 
 from odoo.exceptions import RedirectWarning, UserError
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 from odoo.tools import file_open
 
 from ..models import link as link_module
@@ -130,7 +130,9 @@ class TestRepoAdd(PanAppsCase):
     def _wizard(self, url):
         return self.env["pan.apps.repo.add"].create({"url": url})
 
-    def test_add_sends_the_trimmed_address_and_reads_the_store(self):
+    def test_add_sends_the_trimmed_address_and_answers_before_the_restart(self):
+        """The server fetches the code and restarts this Odoo within a
+        second: a second call in the same request would lose the answer."""
         self._connect()
         self.platform.answers[platform.REPO_ADD_PATH] = (
             200,
@@ -143,15 +145,66 @@ class TestRepoAdd(PanAppsCase):
             (method, path, body, key),
             ("POST", platform.REPO_ADD_PATH, {"db_uuid": self.uuid, "repo": REPO}, KEY),
         )
-        self.assertIn(platform.STATE_PATH, self.platform.paths()[1:])
+        self.assertEqual(self.platform.paths(), [platform.REPO_ADD_PATH])
         self.assertEqual(action["tag"], "display_notification")
         self.assertEqual(
             action["params"]["message"],
-            "Added acme/odoo-addons. Its apps are in Find More Apps.",
+            "acme/odoo-addons added. Its apps are in Find More Apps.",
         )
         self.assertEqual(
             action["params"]["next"], {"type": "ir.actions.act_window_close"}
         )
+
+    def _list(self, code=200, **answer):
+        self.platform.answers[platform.REPO_BRANCHES_PATH] = (code, answer)
+
+    def test_the_branch_is_chosen_from_githubs_list(self):
+        self._connect()
+        self._list(ok=True, repo=REPO, branches=["19.0", "dev"], branch="19.0")
+        self.platform.answers[platform.REPO_ADD_PATH] = (
+            200,
+            {"ok": True, "repo": REPO, "modules": [], "started": True},
+        )
+        with Form(self.env["pan.apps.repo.add"]) as form:
+            form.url = REPO
+            self.assertEqual(form.branch_id.name, "19.0")
+            rows = self.env["pan.apps.repo.branch"].search([("url", "=", REPO)])
+            self.assertEqual(rows.mapped("name"), ["19.0", "dev"])
+            form.branch_id = rows[1]
+        self.platform.calls.clear()
+        form.record.action_add()
+        self.assertEqual(
+            self.platform.calls[0][2],
+            {"db_uuid": self.uuid, "repo": REPO, "branch": "dev"},
+        )
+
+    def test_no_branch_for_this_odoo_has_to_be_chosen(self):
+        self._connect()
+        self._list(ok=True, repo=REPO, branches=["main"], branch="")
+        form = Form(self.env["pan.apps.repo.add"])
+        form.url = REPO
+        self.assertFalse(form.branch_id)
+        with self.assertRaisesRegex(AssertionError, "branch_id is a required"):
+            form.save()
+
+    def test_without_a_list_there_is_no_branch_to_choose(self):
+        self._connect()
+        for code, answer in (
+            (404, {}),  # a platform from before the list
+            (409, {"status": "github_not_connected", "message": "Private?"}),
+            (200, {"ok": True, "branches": None}),
+        ):
+            self._list(code, **answer)
+            form = Form(self.env["pan.apps.repo.add"])
+            form.url = REPO
+            self.assertFalse(form.has_branches, answer)
+            form.save()
+
+    def test_an_address_still_being_typed_asks_nothing(self):
+        self._connect()
+        self.platform.calls.clear()
+        Form(self.env["pan.apps.repo.add"]).url = "https://github.com/"
+        self.assertNotIn(platform.REPO_BRANCHES_PATH, self.platform.paths())
 
     def test_a_refusal_says_the_platforms_sentence(self):
         self._connect()
@@ -215,10 +268,10 @@ class TestRepoAdd(PanAppsCase):
         self.assertEqual(self.platform.calls, [])
 
     def test_not_connected_says_connect_first(self):
-        with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
+        with self.assertRaisesRegex(RedirectWarning, "Not connected"):
             self._wizard(REPO).action_add()
         self._connect().status = "revoked"
-        with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
+        with self.assertRaisesRegex(RedirectWarning, "Not connected"):
             self._wizard(REPO).action_add()
         self.assertNotIn(platform.REPO_ADD_PATH, self.platform.paths())
 
@@ -226,7 +279,7 @@ class TestRepoAdd(PanAppsCase):
         self._connect()
         self.params.set_param("database.is_neutralized", True)
         self.platform.calls.clear()
-        with self.assertRaisesRegex(UserError, "copy"):
+        with self.assertRaisesRegex(UserError, "staging database"):
             self._wizard(REPO).action_add()
         self.assertEqual(self.platform.calls, [])
 
@@ -369,7 +422,7 @@ class TestRepoAddWizard(PanAppsCase):
         arch = self._form()
         self.assertIn('string="Add from GitHub"', arch)
         self.assertIn('placeholder="https://github.com/..."', arch)
-        self.assertIn("For a private repository, connect GitHub first.", arch)
+        self.assertIn("GitHub: Not Connected", arch)
         self.assertIn('string="Connect GitHub"', arch)
         footer = arch[arch.index("<footer") :]
         self.assertLess(footer.index('string="Add"'), footer.index('string="Cancel"'))
@@ -395,7 +448,7 @@ class TestRepoAddWizard(PanAppsCase):
         wizard = self.env["pan.apps.repo.add"].create({})
         self.assertEqual(
             wizard.github_note,
-            "GitHub connected as acme, acme-labs. Private repositories work too.",
+            "GitHub: Connected as acme, acme-labs",
         )
 
     def test_not_connected_has_no_connected_line(self):

@@ -56,6 +56,10 @@ STORE_STATUS_PATH = "/api/v1/apps/store/status"
 # Put a GitHub repository on this Odoo (Apps > Add from GitHub): the host
 # adds its code, Apps installs its modules.
 REPO_ADD_PATH = "/api/v1/apps/repo/add"
+# The branches of that repository, to choose one from first.
+REPO_BRANCHES_PATH = "/api/v1/apps/repo/branches"
+# Asked while the address is typed: a slow answer only means no list.
+REPO_BRANCHES_TIMEOUT = 10
 # One administrator's own Pantalytics Account (Preferences, tab
 # Pantalytics): the same device flow as the pairing, then a person key.
 PERSON_START_PATH = "/api/v1/apps/person/start"
@@ -65,6 +69,9 @@ PERSON_SIGN_OUT_PATH = "/api/v1/apps/person/sign_out"
 #: installation key. An unknown or revoked person key is ignored by the
 #: platform, never a refusal.
 PERSON_HEADER = "X-Pantalytics-Person"
+#: Where this Odoo runs, said once its database was restored elsewhere and on
+#: Disconnect (link_address.py).
+ADDRESS_HEADER = "X-Pantalytics-Odoo-Url"
 TIMEOUT = 20
 #: Disconnect waits this long for the platform, then disconnects here only.
 END_TIMEOUT = 10
@@ -79,7 +86,7 @@ STORE_INSTALL_TIMEOUT = 90
 STORE_STATUS_TIMEOUT = 10
 #: What a person reads when Pantalytics could not be reached or did not
 #: answer in time. What went wrong is in the log, never on the screen.
-NO_ANSWER = "Pantalytics could not be reached. Try again in a few minutes."
+NO_ANSWER = "Pantalytics did not answer. Try again in a few minutes."
 
 
 class PlatformError(Exception):
@@ -160,14 +167,19 @@ def _checked(path):
     return path
 
 
-def call(path, body, key=None, method="POST", timeout=TIMEOUT, person=None):
+def call(
+    path, body, key=None, method="POST", timeout=TIMEOUT, person=None, address=None
+):
     """(status code, JSON body) of one call. Never follows a redirect: the
     key goes to the platform's address and nowhere else. A GET has no body:
     its fields travel in the query string. `person`, a person key, names
-    the administrator the call is made for (PERSON_HEADER)."""
+    the administrator the call is made for (PERSON_HEADER); `address`, where
+    this Odoo runs (ADDRESS_HEADER)."""
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     if person:
         headers[PERSON_HEADER] = person
+    if address:
+        headers[ADDRESS_HEADER] = address
     get = method == "GET"
     try:
         response = requests.request(
