@@ -23,7 +23,13 @@ mkdir "$WORK/old" "$WORK/new" "$WORK/apps"
 git archive "$(git merge-base "$BASE" HEAD)" | tar -x -C "$WORK/old"
 git archive HEAD | tar -x -C "$WORK/new"
 if [ ! -d "$WORK/new/pan_apps" ]; then
-    cp -r "$TOOLS/../pan_apps" "$WORK/apps/"
+    if [ "$SERIES" = 19.0 ]; then
+        cp -r "$TOOLS/../pan_apps" "$WORK/apps/"
+    else
+        # Odoo skips a module made for another series: take pan_apps from its branch.
+        git -C "$TOOLS" fetch -q --depth 1 origin "$SERIES"
+        git -C "$TOOLS/.." archive FETCH_HEAD pan_apps | tar -x -C "$WORK/apps"
+    fi
 fi
 chmod -R a+rX "$WORK"
 
@@ -37,6 +43,7 @@ done
 docker run --rm --network "$NAME" --user root --entrypoint bash \
     -v "$WORK:/work:ro" -v "$TOOLS:/tools:ro" -e GITHUB_ACTIONS \
     -e PGHOST="$NAME-db" -e PGUSER=odoo -e PGPASSWORD=odoo -e PYTHONDONTWRITEBYTECODE=1 \
+    -e LC_ALL=C.UTF-8 \
     "odoo:$SERIES" -c '
         if [ -f /work/new/requirements.txt ]; then
             pip3 install -q --break-system-packages -r /work/new/requirements.txt

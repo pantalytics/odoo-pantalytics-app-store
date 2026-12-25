@@ -102,6 +102,11 @@ class Odoo:
             *extra,
         ]
 
+    def knows(self, option):
+        command = [*self.command, "server", "--help"]
+        done = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        return option in done.stdout
+
     def run(self, code, db, *extra, timeout=1500):
         done = subprocess.run(
             self.args(code, db, "--stop-after-init", "--no-http", *extra),
@@ -219,7 +224,10 @@ class Visitor:
         models = psql(
             "SELECT DISTINCT m.model FROM ir_model m JOIN ir_model_data d "
             "ON d.model = 'ir.model' AND d.res_id = m.id "
-            f"WHERE d.module IN ({modules}) AND NOT m.transient AND NOT m.abstract",
+            f"WHERE d.module IN ({modules}) AND NOT m.transient "
+            # Odoo 18 does not store which models are abstract: those have no table.
+            "AND NOT COALESCE((to_jsonb(m)->>'abstract')::boolean, "
+            "to_regclass(replace(m.model, '.', '_')) IS NULL)",
             self.db,
         ).splitlines()
         for model in models:
@@ -484,7 +492,9 @@ def main():
         for query in drop:
             psql(query, "postgres")
         print(f"Installing {', '.join(names)} as they were", flush=True)
-        code, log = odoo.run(options.old, DB, "-i", ",".join(names), "--with-demo")
+        # Odoo 18 loads demo data by itself and does not know the option.
+        demo = ["--with-demo"] if odoo.knows("--with-demo") else []
+        code, log = odoo.run(options.old, DB, "-i", ",".join(names), *demo)
         if code:
             sys.exit(f"The old version does not install, so no trial.\n{log[-3000:]}")
         psql(f"CREATE DATABASE {trial} TEMPLATE {DB}", "postgres")
