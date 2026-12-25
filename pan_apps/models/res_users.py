@@ -91,9 +91,7 @@ class ResUsers(models.Model):
         """Only an administrator, and only for their own account."""
         self.ensure_one()
         if self != self.env.user or not self.env.user.has_group(ADMIN):
-            raise AccessError(
-                _("Only an administrator signs in, with their own Pantalytics Account.")
-            )
+            raise AccessError(_("Only administrators can sign in to Pantalytics."))
 
     # ---- the tab is an administrator's ---------------------------------------
 
@@ -150,11 +148,7 @@ class ResUsers(models.Model):
             or not isinstance(url, str)
             or not url.startswith(("https://", "http://"))
         ):
-            raise UserError(
-                _(
-                    "Pantalytics sent an answer this Odoo cannot read. Try again in a minute."
-                )
-            )
+            raise UserError(_("Unexpected answer. Try again in a minute."))
         self.sudo().write(
             {
                 "pan_apps_person_token": token,
@@ -192,7 +186,7 @@ class ResUsers(models.Model):
     def action_pan_apps_preferences(self):
         """Preferences, on the tab Pantalytics."""
         if not self.env.user.has_group(ADMIN):
-            raise AccessError(_("Only an administrator has a tab Pantalytics."))
+            raise AccessError(_("Only administrators have the Pantalytics tab."))
         action = self.env.user.action_get()
         view = self.env.ref("pan_apps.view_users_form_pan_apps")
         action.update(
@@ -275,9 +269,7 @@ class ResUsers(models.Model):
         if notice:
             remember_notice(
                 _("Signed In"),
-                _("Signed in to Pantalytics as %s.", name)
-                if name
-                else _("Signed in to Pantalytics."),
+                _("Signed in as %s", name) if name else _("Signed in to Pantalytics"),
                 "success",
             )
         if sync:

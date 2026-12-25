@@ -162,7 +162,7 @@ class TestConnect(PanAppsCase):
         self._activate_then_approve()
         notice = self.session[link_module.NOTICE_KEY]
         self.assertEqual(notice["title"], "Style Pro did not start")
-        self.assertIn("Too many tries", notice["message"])
+        self.assertIn("Hourly limit", notice["message"])
         self.assertEqual(notice["type"], "danger")
 
     def test_an_approval_with_nothing_to_install_leaves_no_line(self):

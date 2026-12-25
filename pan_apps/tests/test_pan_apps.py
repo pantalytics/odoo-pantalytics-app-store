@@ -14,6 +14,7 @@ from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
 from ..models import platform
+from ..models.ir_module_module import NOT_HOSTED_BEFORE
 from ..models.link import REFUSALS
 
 KEY = "mp_" + "A" * 52
@@ -50,6 +51,8 @@ class FakePlatform:
         #: The person key each call named (X-Pantalytics-Person), beside
         #: `calls`: None for a call made for nobody.
         self.persons = []
+        #: The address each call said (X-Pantalytics-Odoo-Url), None for none.
+        self.addresses = []
         self.apps = [_app()]
         self.auto_update = None
         # The platform hosts this Odoo, unless a test says otherwise.
@@ -74,9 +77,19 @@ class FakePlatform:
         ).decode()
         return {"entitlement": payload, "signature": signature}
 
-    def __call__(self, path, body, key=None, method="POST", timeout=None, person=None):
+    def __call__(
+        self,
+        path,
+        body,
+        key=None,
+        method="POST",
+        timeout=None,
+        person=None,
+        address=None,
+    ):
         self.calls.append((method, path, body, key))
         self.persons.append(person)
+        self.addresses.append(address)
         if path in self.answers:
             answer = self.answers[path]
             if isinstance(answer, Exception):
@@ -268,14 +281,14 @@ class TestPanApps(PanAppsCase):
     def test_a_refusal_reads_as_what_it_means(self):
         self._connect()
         self.platform.answers[platform.INSTALL_PATH] = (429, {"status": "limited"})
-        with self.assertRaisesRegex(UserError, "Too many tries"):
+        with self.assertRaisesRegex(UserError, "Hourly limit"):
             self._record().button_immediate_install()
 
     def test_a_copy_installs_nothing(self):
         self._connect()
         self.params.set_bool("database.is_neutralized", True)
         calls = len(self.platform.calls)
-        with self.assertRaisesRegex(UserError, "is a copy"):
+        with self.assertRaisesRegex(UserError, "staging database"):
             self._record().button_immediate_install()
         self.assertEqual(len(self.platform.calls), calls)
 
@@ -284,6 +297,40 @@ class TestPanApps(PanAppsCase):
         with self.assertRaises(UserError):
             self._record().button_install()
         self.assertEqual(self._record().state, "uninstalled")
+
+    # --- an app whose code came with another app's repository ---
+
+    def _code_here(self, **depends):
+        """Only these modules have code here, each with what it needs."""
+        found = {name: {"depends": needs} for name, needs in depends.items()}
+        return patch(
+            "odoo.addons.pan_apps.models.ir_module_module.Manifest.for_addon",
+            lambda name, **_kw: found.get(name),
+        )
+
+    def test_code_here_without_what_it_needs_goes_through_the_platform(self):
+        """2026-12-24, a new hosted Odoo: Dutch bookkeeping came with Open
+        Accounting's repository, and Activate said that a module it depends on
+        "is not available in your system"."""
+        self._connect()
+        record = self._record()
+        with self._code_here(pan_style_pro_test=["between"], between=["oca_module"]):
+            record.button_immediate_install()
+        self.assertEqual(self.platform.calls[-1][1], platform.INSTALL_PATH)
+        self.assertEqual(record.pan_store_state, "installing")
+
+    def test_code_here_with_all_it_needs_is_odoo_s_own_install(self):
+        self._connect()
+        record = self._record()
+        with self._code_here(pan_style_pro_test=["base"], base=[]):
+            self.assertFalse(record._pan_from_store())
+
+    def test_an_odoo_of_your_own_asks_the_platform_nothing_for_it(self):
+        self._connect()
+        record = self._record()
+        self.params.set_str("pan_apps.hosted", "0")
+        with self._code_here(pan_style_pro_test=["oca_module"]):
+            self.assertFalse(record._pan_from_store())
 
     # --- before the Odoo is connected: the public catalog ---
 
@@ -392,8 +439,8 @@ class TestPanApps(PanAppsCase):
         self.assertNotIn(platform.INSTALL_PATH, self.platform.paths())
         self.assertEqual(
             self.Link.current().last_error,
-            "Pantalytics did not answer, so Style Pro was not installed. "
-            "Press Activate again in a minute.",
+            "Style Pro was not installed: Pantalytics did not answer. "
+            "Try again in a minute.",
         )
 
     def test_the_state_is_asked_once_more_before_the_install(self):
@@ -485,6 +532,7 @@ class TestNotHosted(PanAppsCase):
 
     def test_a_stale_not_hosted_error_is_cleared_by_the_next_sync(self):
         link = self._connect()
-        link.sudo().last_error = REFUSALS["not_hosted"]
-        self.Module._pan_sync_guarded()
-        self.assertFalse(link.last_error)
+        for stored in (REFUSALS["not_hosted"], NOT_HOSTED_BEFORE):
+            link.sudo().last_error = stored
+            self.Module._pan_sync_guarded()
+            self.assertFalse(link.last_error, stored)

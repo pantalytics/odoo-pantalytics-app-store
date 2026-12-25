@@ -7,7 +7,10 @@ database (a new database uuid, so the old key answers `wrong_database`),
 the Pantalytics row in Settings, Pantalytics Apps (or Sign In under
 Preferences, tab Pantalytics) pairs it again: the platform's
 approval page opens, and its button back lands on
-`/pan_apps/pantalytics/return`, which collects the key. The answer also
+`/pan_apps/pantalytics/return`, which collects the key. That button brings
+a one-time value (`confirm`), kept when its hash is the one the start was
+answered with (`take_confirm`); the platform hands the key to a poll that
+shows it, so only to the Odoo at the address that was approved. The answer also
 carries the approver's person key: who started the pairing
 (`person_user_id`) is signed in at once (res_users.py).
 
@@ -24,6 +27,8 @@ neutralized.
 **There is one row**, created at the first connect; `current()` is it.
 """
 
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -59,7 +64,7 @@ NO_PERSON = "pan_apps_no_person"
 #: `too_soon` waits the platform's floor once and asks again.
 WAIT_ONCE = "pan_apps_wait_once"
 #: Where to connect, for a sentence that sends someone there.
-CONNECT_FIRST = "Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps."
+CONNECT_FIRST = "Not connected. Connect under Settings > Apps."
 
 
 def safe_back(back, fallback=DEFAULT_BACK):
@@ -100,29 +105,30 @@ def _referer_path():
 
 STATUS = [
     ("not_connected", "Not Connected"),
-    ("pending", "Waiting for approval"),
+    ("pending", "Waiting for Approval"),
     ("active", "Connected"),
-    ("revoked", "Disconnected at Pantalytics"),
-    ("invalid", "Key refused"),
+    ("revoked", "Disconnected"),
+    ("invalid", "Key Refused"),
 ]
 
 # What the platform's refusal codes mean to the person who pressed a button.
 REFUSALS = {
-    "staging": "This database is a copy. Install apps on the production database.",
-    "not_hosted": "Pantalytics does not host this Odoo, so it cannot install apps here.",
-    "unknown_app": "Pantalytics does not know this app.",
-    "not_offered": "This app cannot be installed or updated right now. Refresh Apps and try again.",
-    "host_error": "The server this Odoo runs on did not answer. Try again in a minute.",
-    "host_unreachable": "The server this Odoo runs on did not answer. Try again in a minute.",
-    "host_refused": "The server this Odoo runs on refused the request. Mail support@pantalytics.com if it happens again.",
-    "limited": "Too many tries for this app in the last hour. Try again later.",
-    "busy": "Something is already under way for this app. Wait for it to finish.",
-    "too_soon": "Too many requests at once. Try again in a few seconds.",
-    "wrong_database": "The connection to Pantalytics belongs to another database. Connect it again in Settings, Pantalytics Apps.",
-    "store_unavailable": "The store is not available right now. Try again in a few minutes.",
-    "revoked": "Pantalytics disconnected this Odoo. Connect it again in Settings, Pantalytics Apps.",
-    "github_not_connected": "For a private repository, connect GitHub first.",
-    "invalid": "Pantalytics no longer recognises this Odoo. Connect it again in Settings, Pantalytics Apps.",
+    "staging": "This is a staging database. Install apps on production.",
+    "not_hosted": "This Odoo instance is not hosted by Pantalytics.",
+    "unknown_app": "App not found.",
+    "not_offered": "App not available. Refresh Apps and try again.",
+    "host_error": "The server did not answer. Try again in a minute.",
+    "host_unreachable": "The server did not answer. Try again in a minute.",
+    "host_refused": "The server refused the request. Mail support@pantalytics.com.",
+    "limited": "Hourly limit for this app reached. Try again later.",
+    "busy": "This app is already being installed or updated.",
+    "no_space": "Not enough disk space on the server.",
+    "too_soon": "Too many requests. Try again in a minute.",
+    "wrong_database": "Connected as another database. Connect again under Settings > Apps.",
+    "store_unavailable": "The store is not available. Try again in a few minutes.",
+    "revoked": "Disconnected. Connect again under Settings > Apps.",
+    "github_not_connected": "Private repository: connect GitHub first.",
+    "invalid": "Key refused. Connect again under Settings > Apps.",
 }
 
 
@@ -133,24 +139,21 @@ FINAL_POLL = ("expired", "unknown", "collected", "bad_request")
 DEAD = ("revoked", "invalid", "wrong_database")
 #: A 200 without what the route must carry: a web page at the platform's
 #: address, a proxy that mangled the body.
-UNREADABLE = "Pantalytics sent an answer this Odoo cannot read. Try again in a minute."
+UNREADABLE = "Unexpected answer. Try again in a minute."
 #: Any answer this module has no sentence for: the code goes to the log,
 #: never to the screen.
-NOT_NOW = "Pantalytics could not do this right now. Try again in a few minutes."
+NOT_NOW = "Pantalytics is not available. Try again in a few minutes."
 #: A second start within the platform's floor (429).
-TOO_MANY = "Too many tries. Wait a minute and try again."
+TOO_MANY = "Too many tries. Try again in a minute."
 #: Disconnect when Pantalytics could not be told: done here all the same.
-NOT_ENDED = (
-    "This Odoo is disconnected, but Pantalytics could not be reached and "
-    "still lists it as connected."
-)
+NOT_ENDED = "Disconnected here. Pantalytics still lists it as connected."
 
 
 #: A search is not about one app: its own sentences for these refusals.
 SEARCH_REFUSALS = {
-    "busy": "Pantalytics is busy with this Odoo right now. Try again in a minute.",
-    "limited": "Too many searches in the last hour. Try again later.",
-    "bad_request": "Pantalytics could not read the search. Reload the page and try again.",
+    "busy": "Busy. Try again in a minute.",
+    "limited": "Hourly search limit reached. Try again later.",
+    "bad_request": "Search failed. Reload the page and try again.",
 }
 
 
@@ -182,9 +185,9 @@ class NoAnswerInTime(Refusal):
 
 
 #: What Find More Apps says on an Odoo that is not connected.
-SEARCH_CONNECT = "Connect this Odoo to Pantalytics to search more apps."
+SEARCH_CONNECT = "Not connected to Pantalytics."
 #: What Find More Apps says to someone who is not an administrator.
-SEARCH_ADMIN = "Ask an administrator to add apps."
+SEARCH_ADMIN = "Ask your administrator to add apps."
 #: The panel's page of Odoo instances: install happens there for now.
 PANEL_PATH = "/admin/instances"
 #: Results one search asks for, the platform's most.
@@ -200,6 +203,10 @@ class PanAppsLink(models.Model):
     user_code = fields.Char(copy=False)
     verify_url = fields.Char(copy=False)
     device_token = fields.Char(groups="base.group_system", copy=False)
+    #: The hash of the value the approval page's button brings back, and the
+    #: value once it did (`take_confirm`). Neither: a platform from before it.
+    confirm_hash = fields.Char(groups="base.group_system", copy=False)
+    confirm = fields.Char(groups="base.group_system", copy=False)
     staging = fields.Boolean(readonly=True, copy=False)
     valid_until = fields.Datetime(readonly=True, copy=False)
     entitlement_json = fields.Text(readonly=True, copy=False)
@@ -252,8 +259,15 @@ class PanAppsLink(models.Model):
     def _check_admin(self):
         if not self.env.su and not self.env.user.has_group("base.group_system"):
             raise AccessError(
-                _("Only an administrator can change the connection to Pantalytics.")
+                _("Only administrators can change the Pantalytics connection.")
             )
+
+    def checking(self):
+        """Connected, and Pantalytics has not confirmed it (any more): no
+        answer yet, or the last one ended. What the screens then say."""
+        return self.is_connected() and (
+            not self.valid_until or self.valid_until < fields.Datetime.now()
+        )
 
     # ---- pairing -------------------------------------------------------
 
@@ -277,13 +291,15 @@ class PanAppsLink(models.Model):
             }
         start = {
             "db_uuid": self._db_uuid(),
-            "odoo_url": self.env["ir.config_parameter"].sudo().get_str("web.base.url"),
+            "odoo_url": self._address()
+            if self._restored()
+            else self.env["ir.config_parameter"].sudo().get_str("web.base.url"),
             "module_version": self._module_version(),
+            "confirm": True,
         }
         if self.sees_a_copy():
             # Only on a copy: the approval page then asks which production
-            # it is a copy of. A production's start is the three fields it
-            # always was, never `staging: false`.
+            # it is a copy of. Never `staging: false`.
             start["staging"] = True
         code, body = self._call(platform.LINK_PREFIX + "/start", start)
         if code != 200 or body.get("status") != "started":
@@ -295,6 +311,8 @@ class PanAppsLink(models.Model):
                 "user_code": body["user_code"],
                 "verify_url": body.get("verify_url_complete") or body["verify_url"],
                 "device_token": body["device_token"],
+                "confirm_hash": body.get("confirm_sha256"),
+                "confirm": False,
                 "last_error": False,
                 "person_user_id": self.env.uid,
                 "pairing_expires": platform.expires(body),
@@ -338,21 +356,42 @@ class PanAppsLink(models.Model):
         back = self.env.context.get("pan_apps_back") or _referer_path()
         request.session[CONNECT_BACK_KEY] = back or False
 
+    @api.private
+    def take_confirm(self, value):
+        """Keep the value the approval page sent back with, when it is the
+        one this pairing was started with. The browser that brings it need
+        not be signed in here: a colleague may have approved the link."""
+        link = self.current()
+        if (
+            link
+            and link.status == "pending"
+            and link.confirm_hash
+            and isinstance(value, str)
+            and hmac.compare_digest(
+                hashlib.sha256(value.encode()).hexdigest(), link.confirm_hash
+            )
+        ):
+            link.confirm = value
+
+    def _poll(self):
+        link = self.sudo()
+        body = {"device_token": link.device_token}
+        if link.confirm:
+            body["confirm"] = link.confirm
+        return self._call(platform.LINK_PREFIX + "/poll", body)
+
     def action_check_approval(self):
         """Collect the key once the pairing is approved."""
         self.ensure_one()
         self._check_admin()
-        token = self.sudo().device_token
-        if self.status != "pending" or not token:
+        if self.status != "pending" or not self.sudo().device_token:
             return False
-        code, body = self._call(platform.LINK_PREFIX + "/poll", {"device_token": token})
+        code, body = self._poll()
         if body.get("status") == "too_soon" and self.env.context.get(WAIT_ONCE):
             # The way back from the approval page: asked within the
             # platform's floor of another look. Wait it out once.
             time.sleep(platform.POLL_FLOOR_SECONDS)
-            code, body = self._call(
-                platform.LINK_PREFIX + "/poll", {"device_token": token}
-            )
+            code, body = self._poll()
         if body.get("status") == "linked" and body.get("key"):
             # The approver is signed in at once: before the first sync, so
             # that sync is already theirs.
@@ -363,9 +402,7 @@ class PanAppsLink(models.Model):
             # What was asked for is the connection: say that, not the
             # sign-in that came with it. An install the approval started
             # (`_pan_after_connect`) says its own line instead.
-            remember_notice(
-                _("Connected"), _("This Odoo is connected to Pantalytics."), "success"
-            )
+            remember_notice(_("Connected"), _("Connected to Pantalytics"), "success")
             self.accept_key(body["key"])
             name = self.workspace_name()
             if (
@@ -373,9 +410,7 @@ class PanAppsLink(models.Model):
                 and request
                 and request.session.get(NOTICE_KEY, {}).get("title") == _("Connected")
             ):
-                remember_notice(
-                    _("Connected"), _("This Odoo is connected to %s.", name), "success"
-                )
+                remember_notice(_("Connected"), _("Connected to %s", name), "success")
             return True
         status = body.get("status")
         if status not in FINAL_POLL:
@@ -385,14 +420,16 @@ class PanAppsLink(models.Model):
             return False
         if status == "collected":
             remember_notice(
-                _("Not connected"),
-                _("The approval did not reach this Odoo. Connect again."),
+                _("Not Connected"),
+                _("Not approved. Connect again."),
                 "warning",
             )
         self.sudo().write(
             {
                 "status": "not_connected",
                 "device_token": False,
+                "confirm_hash": False,
+                "confirm": False,
                 "user_code": False,
                 "person_user_id": False,
                 "pairing_expires": False,
@@ -406,7 +443,7 @@ class PanAppsLink(models.Model):
         pairing approved in its panel."""
         self._check_admin()
         if not isinstance(key, str) or not key.startswith("mp_") or len(key) > 128:
-            raise UserError(_("That is not a Pantalytics installation key."))
+            raise UserError(_("This is not a Pantalytics installation key."))
         link = self.current() or self.sudo().create({})
         link.sudo().write(
             {
@@ -415,6 +452,8 @@ class PanAppsLink(models.Model):
                 "user_code": False,
                 "verify_url": False,
                 "device_token": False,
+                "confirm_hash": False,
+                "confirm": False,
                 "pairing_expires": False,
                 "valid_until": False,
                 # The new key is this database's: what was signed for the
@@ -468,10 +507,16 @@ class PanAppsLink(models.Model):
                 {"db_uuid": self._db_uuid()},
                 key=key,
                 timeout=platform.END_TIMEOUT,
+                address=self._address(),
             )
         except UserError:
             return False
         status = answer.get("status") or ("invalid" if code == 401 else "")
+        if status == "wrong_database" and self.belongs_here():
+            # Another address is the connected one: a restore's Disconnect
+            # is its own only. The connected database itself, opened at
+            # another address, stays listed.
+            return self._restored()
         if (code == 200 and status == "ended") or status in DEAD:
             return True
         _logger.warning("[Apps] link/end answered HTTP %s (%r)", code, status)
@@ -500,10 +545,15 @@ class PanAppsLink(models.Model):
         method="POST",
         timeout=platform.TIMEOUT,
         person=None,
+        address=None,
     ):
-        # Only a call for a person names one: a stand-in that does not know
-        # the header is not handed it.
+        # Only a call for a person names one, and only a restored database
+        # says its address: a stand-in that does not know a header is not
+        # handed it.
         extra = {"person": person} if person else {}
+        address = address or (self.address_header() if key else "")
+        if address:
+            extra["address"] = address
         try:
             return platform.call(
                 path, body, key=key, method=method, timeout=timeout, **extra
@@ -594,7 +644,7 @@ class PanAppsLink(models.Model):
             "type": "ir.actions.client",
             "tag": "display_notification",
             "params": {
-                "title": _("Not connected"),
+                "title": _("Not Connected"),
                 "message": str(error.args[0]),
                 "type": "warning",
                 "sticky": False,
@@ -790,6 +840,8 @@ class PanAppsLink(models.Model):
                 "user_code": False,
                 "verify_url": False,
                 "device_token": False,
+                "confirm_hash": False,
+                "confirm": False,
                 "pairing_expires": False,
             }
             if active

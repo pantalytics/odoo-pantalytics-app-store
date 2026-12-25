@@ -12,6 +12,8 @@
                 <field name="pan_update_available"/>
                 <field name="pan_updating"/>
                 <field name="pan_card_line"/>
+                <field name="pan_newer_version"/>
+                <field name="pan_releases_url"/>
             </xpath>
             <!-- A click on the card opens the app's page here; the links to
                  odoo.com are for developer mode. -->
@@ -52,13 +54,14 @@
                 <button invisible="state != 'uninstalled' or pan_store_state != 'installing'" class="btn btn-sm btn-secondary" disabled="1">Installing</button>
                 <button type="object" name="action_pan_update" class="btn btn-primary btn-sm" invisible="state != 'installed' or not pan_update_available or pan_updating" groups="base.group_system">Update</button>
                 <button invisible="not pan_updating" class="btn btn-sm btn-secondary" disabled="1">Updating</button>
+                <a t-if="record.pan_releases_url.raw_value" t-att-href="record.pan_releases_url.raw_value" target="_blank" class="btn btn-sm btn-secondary pan_apps_newer">Version <t t-out="record.pan_newer_version.value"/></a>
             </xpath>
             <xpath expr="//footer" position="before">
                 <p t-if="record.pan_store_error.raw_value and record.pan_store_state.raw_value == 'failed'" class="text-danger small my-1 lh-sm pan_apps_error">
                     <field name="pan_store_error"/>
                 </p>
                 <!-- Why the work waits: a restart, pip, another operation. -->
-                <p t-if="record.pan_store_error.raw_value and record.pan_store_state.raw_value != 'failed' and (record.pan_store_state.raw_value == 'installing' or record.pan_updating.raw_value)" class="text-warning small my-1 lh-sm pan_apps_waiting">
+                <p t-if="record.pan_store_error.raw_value and record.pan_store_state.raw_value != 'failed' and ((record.pan_store_state.raw_value == 'installing' and record.state.raw_value != 'installed') or record.pan_updating.raw_value)" class="text-warning small my-1 lh-sm pan_apps_waiting">
                     <field name="pan_store_error"/>
                 </p>
             </xpath>
@@ -74,7 +77,12 @@
                 <field name="pan_store_state" invisible="1"/>
                 <field name="pan_update_available" invisible="1"/>
                 <field name="pan_updating" invisible="1"/>
+                <button invisible="state != 'uninstalled' or pan_store_state != 'installing'" class="btn btn-secondary me-1" disabled="1">Installing</button>
                 <button name="action_pan_update" string="Update" type="object" class="btn btn-primary me-1" invisible="state != 'installed' or not pan_update_available or pan_updating" groups="base.group_system"/>
+                <button invisible="not pan_updating" class="btn btn-secondary me-1" disabled="1">Updating</button>
+                <field name="pan_newer_version" invisible="1"/>
+                <button name="action_pan_releases" string="New Version" type="object" class="btn btn-secondary me-1 pan_apps_newer" invisible="not pan_releases_url"/>
+                <field name="pan_releases_url" invisible="1"/>
             </xpath>
             <xpath expr="//field[@name='icon_image']" position="attributes">
                 <attribute name="invisible">pan_icon_url</attribute>
@@ -93,7 +101,7 @@
                 <div class="alert alert-danger mb-0" role="alert" invisible="pan_store_state != 'failed'">
                     <field name="pan_store_error" readonly="1"/>
                 </div>
-                <div class="alert alert-warning mb-0" role="status" invisible="pan_store_state == 'failed' or not pan_store_error or (pan_store_state != 'installing' and not pan_updating)">
+                <div class="alert alert-warning mb-0" role="status" invisible="pan_store_state == 'failed' or not pan_store_error or ((pan_store_state != 'installing' or state == 'installed') and not pan_updating)">
                     <field name="pan_store_error" readonly="1"/>
                 </div>
             </xpath>
@@ -126,7 +134,7 @@
         <field name="inherit_id" ref="base_import_module.module_form_apps_inherit"/>
         <field name="arch" type="xml">
             <xpath expr="//button[@name='button_immediate_install']" position="attributes">
-                <attribute name="invisible">to_buy or state != 'uninstalled' or (module_type and module_type not in ('official', 'pantalytics'))</attribute>
+                <attribute name="invisible">to_buy or state != 'uninstalled' or pan_store_state == 'installing' or (module_type and module_type not in ('official', 'pantalytics'))</attribute>
             </xpath>
             <xpath expr="(//button[@name='button_immediate_install_app'])[1]" position="attributes">
                 <attribute name="invisible">state != 'uninstalled' or module_type in ('official', 'pantalytics', False)</attribute>

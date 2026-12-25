@@ -26,7 +26,7 @@ class PanAppsLinkSignIn(models.Model):
     def _sign_in_first(self, install=None):
         """The exception to raise: what is needed, and the button for it."""
         return RedirectWarning(
-            _("Connect this Odoo to Pantalytics first."),
+            _("Not connected. Connect under Settings > Apps."),
             self.env.ref("pan_apps.action_pan_apps_sign_in").id,
             _("Connect"),
             {INSTALL_KEY: install} if install else None,

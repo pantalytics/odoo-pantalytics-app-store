@@ -12,8 +12,7 @@ settle(
 print("  card:", record.pan_store_state, repr(record.pan_store_error))
 check(record.pan_store_state == "installing", f"{AI} is still Installing")
 check(
-    record.pan_store_error
-    == "Restart Odoo to finish installing AI Pro: its Python packages load at start.",
+    record.pan_store_error == "Restart Odoo to finish installing AI Pro.",
     "the card asks to restart Odoo",
 )
 check(record.state == "uninstalled", f"{AI} is not installed before the restart")

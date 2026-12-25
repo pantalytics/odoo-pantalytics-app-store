@@ -51,7 +51,7 @@ export const INSTALLED_KEY = "pan_apps.store_installed";
 export const STORE_SEARCH_PATH = "/odoo/find-apps";
 
 function errorText(error) {
-    return error?.data?.message || error?.message || _t("Something went wrong. Try again.");
+    return error?.data?.message || error?.message || _t("Not loaded. Try again.");
 }
 
 // Odoo's dialog, which cannot be closed while `locked`: no X, no Esc, while
@@ -170,7 +170,7 @@ export class StoreInstallDialog extends Component {
                 if (!browser.navigator.onLine) {
                     Object.assign(this.state, {
                         busy: false,
-                        error: _t("Your connection dropped. Check your internet and try again."),
+                        error: _t("Connection lost. Try again."),
                     });
                     return;
                 }
@@ -181,7 +181,7 @@ export class StoreInstallDialog extends Component {
                 this.props.onInstalled(
                     plan.module,
                     _t(
-                        "Odoo restarted while the app was added. This page shows Installed when it is done."
+                        "Odoo restarts. This takes a few minutes."
                     ),
                     { unsure: true }
                 );
@@ -369,7 +369,7 @@ export class StoreSearch extends Component {
                 this.watchInstall(
                     app.module,
                     _t(
-                        "Pantalytics is still adding the app. This page shows Installed when it is done."
+                        "This takes a few minutes."
                     ),
                     app.name
                 );
@@ -519,9 +519,9 @@ export class StoreSearch extends Component {
                 delete this.polls[module];
                 delete this.state.progress[module];
                 this.state.notes[module] =
-                    answer.message || _t("The install did not finish. Press Try again to start it again.");
+                    answer.message || _t("Try again.");
                 this.state.failed[module] = true;
-                this.state.announce = this.state.notes[module];
+                this.state.announce = `${_t("Install failed.")} ${this.state.notes[module]}`;
                 return;
             }
             if (answer?.state === "installed") {
@@ -544,14 +544,14 @@ export class StoreSearch extends Component {
             ) {
                 this.state.progress[module] = "waiting";
                 this.state.notes[module] = _t(
-                    "Odoo could not tell whether the install started. Check Apps in a few minutes, or press Install to try again."
+                    "Install status unknown. Check Apps in a few minutes."
                 );
             }
             if (Date.now() >= until) {
                 delete this.polls[module];
                 this.state.progress[module] = "waiting";
                 this.state.notes[module] = _t(
-                    "Still not installed. Check Apps in a few minutes, press Install to try again, or mail support@pantalytics.com."
+                    "Not installed. Try again or mail support@pantalytics.com."
                 );
                 return;
             }

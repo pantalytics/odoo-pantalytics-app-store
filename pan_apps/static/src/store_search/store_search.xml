@@ -17,7 +17,7 @@
                     <span t-if="this.state.loading" class="input-group-text"><i class="oi oi-spin" data-icon="autorenew" aria-hidden="true"/></span>
                 </div>
                 <p t-if="this.showPanelHint" class="text-muted small mb-3 o_pan_store_panel_hint">
-                    To install, open this Odoo in your <a t-if="this.state.panelUrl" t-att-href="this.state.panelUrl" target="_blank" rel="noopener noreferrer">Pantalytics account</a><t t-else="">Pantalytics account</t>.
+                    <a t-if="this.state.panelUrl" t-att-href="this.state.panelUrl" target="_blank" rel="noopener noreferrer">Install in Pantalytics</a><t t-else="">Install in Pantalytics</t>
                 </p>
                 <div t-if="this.state.message" class="alert alert-warning o_pan_store_message" role="alert">
                     <t t-out="this.state.message"/>
@@ -25,7 +25,7 @@
                     <button t-elif="!this.state.final" type="button" class="btn btn-link p-0 ms-2 align-baseline o_pan_store_retry" t-on-click="() => this.search()">Try again</button>
                 </div>
                 <p t-elif="this.state.searched and this.state.searchedFor and !this.state.loading and !this.state.results.length" class="text-muted o_pan_store_empty">
-                    No apps match your search.
+                    No Apps Found
                 </p>
                 <div class="list-group" t-att-aria-busy="this.state.loading ? 'true' : 'false'">
                     <div t-foreach="this.state.results" t-as="app" t-key="app.module" class="list-group-item o_pan_store_result">
@@ -58,22 +58,21 @@
                                     t-on-click="() => this.openInstall(app)">
                                 <i t-if="this.state.progress[app.module] === 'planning'" class="oi oi-spin me-1" data-icon="autorenew" aria-hidden="true"/><t t-if="this.state.failed[app.module]">Try again</t><t t-else="">Install</t><span class="visually-hidden"> <t t-out="app.name"/></span>
                             </button>
-                            <span t-if="this.state.progress[app.module] === 'planning'" class="small text-muted ms-2 o_pan_store_planning">Checking what it takes...</span>
+                            <span t-if="this.state.progress[app.module] === 'planning'" class="small text-muted ms-2 o_pan_store_planning">Checking</span>
                         </div>
                         <div t-elif="app.paid and !app.installed and app.url" class="mt-2 o_pan_store_paid">
                             <a class="btn btn-secondary btn-sm" t-att-href="app.url" target="_blank" rel="noopener noreferrer">
                                 <t t-out="this.buyLabel(app)"/><span class="visually-hidden"> <t t-out="app.name"/></span><i class="oi ms-1" data-icon="open_in_new" aria-hidden="true"/>
                             </a>
-                            <div class="small text-muted mt-1">After buying, install it from the Pantalytics panel.</div>
+                            <div class="small text-muted mt-1">Buy first, then install in Pantalytics</div>
                         </div>
                         <div t-if="this.state.notes[app.module] and !app.installed and this.state.failed[app.module]" class="alert alert-danger small mt-2 mb-0 py-2 o_pan_store_row_note o_pan_store_failed" role="alert">
-                            <div><i class="oi me-1" data-icon="warning" aria-hidden="true"/><strong>Installing <t t-out="app.name"/> failed.</strong> <t t-out="this.state.notes[app.module]"/></div>
-                            <div class="mt-1">Keeps failing? Mail <a href="mailto:support@pantalytics.com">support@pantalytics.com</a>.</div>
+                            <div><i class="oi me-1" data-icon="warning" aria-hidden="true"/><strong>Install failed.</strong> <t t-out="this.state.notes[app.module]"/></div>
+                            <div class="mt-1">Support: <a href="mailto:support@pantalytics.com">support@pantalytics.com</a></div>
                         </div>
                         <div t-elif="this.state.notes[app.module] and !app.installed" class="small mt-1 o_pan_store_row_note" t-out="this.state.notes[app.module]"/>
                         <div t-if="!this.state.canInstall and app.installable and !app.installed and !app.paid" class="small o_pan_store_install">
-                            <a t-att-href="this.state.panelUrl" target="_blank" rel="noopener noreferrer">Install from the Pantalytics panel</a>:
-                            open this Odoo instance, then Apps, Add app, and search for <code t-out="app.module"/>.
+                            <a t-att-href="this.state.panelUrl" target="_blank" rel="noopener noreferrer">Install in Pantalytics</a>
                         </div>
                         <div t-if="app.note" class="small text-warning-emphasis" t-out="app.note"/>
                     </div>
@@ -92,7 +91,7 @@
                 </p>
                 <t t-set="plan" t-value="this.props.plan.plan"/>
                 <div t-if="this.debugMode.isActive() and this.props.plan.adds.length" class="mb-3 o_pan_store_adds">
-                    <div class="fw-bold">Repositories added to this Odoo</div>
+                    <div class="fw-bold">Repositories</div>
                     <ul class="mb-0">
                         <li t-foreach="this.props.plan.adds" t-as="add" t-key="add_index">
                             <a t-if="add.repo" t-att-href="add.repo" target="_blank" rel="noopener noreferrer" t-out="add.short"/>
@@ -102,37 +101,33 @@
                     </ul>
                 </div>
                 <div t-if="this.debugMode.isActive() and plan.install.length" class="mb-3 o_pan_store_modules">
-                    <div class="fw-bold">Modules Odoo installs</div>
+                    <div class="fw-bold">Modules</div>
                     <div class="d-flex flex-wrap gap-1">
                         <code t-foreach="plan.install" t-as="mod" t-key="mod_index" class="border rounded px-1" t-out="mod"/>
                     </div>
                 </div>
                 <div t-if="this.debugMode.isActive() and plan.unverified.length" class="mb-3 small text-muted o_pan_store_unverified">
-                    Not checked: <t t-out="plan.unverified.join(', ')"/>.
+                    Not checked: <t t-out="plan.unverified.join(', ')"/>
                     <t t-if="plan.note" t-out="plan.note"/>
                 </div>
                 <div t-if="this.blocked" class="alert alert-warning o_pan_store_blocked" role="alert">
-                    <div class="fw-bold">This app cannot be installed on this Odoo.</div>
-                    <div t-if="plan.enterprise.length">This app needs Odoo Enterprise, which this Odoo does not have.</div>
-                    <div t-if="plan.missing.length or plan.conflicts.length">Part of this app is not available for this Odoo.</div>
-                    <div t-if="this.debugMode.isActive() and plan.missing.length" class="small o_pan_store_missing">No source offers: <t t-out="plan.missing.join(', ')"/>.</div>
-                    <div t-if="this.debugMode.isActive() and plan.conflicts.length" class="small o_pan_store_conflicts">Offered by more than one repository: <t t-out="plan.conflicts.join(', ')"/>.</div>
-                    <div t-if="this.props.plan.paid">This is a paid app. After buying it, install it from the Pantalytics panel.</div>
-                    <div t-elif="!this.props.canInstall">Install from the Pantalytics panel.</div>
-                    <div t-elif="!this.blockers and !plan.note">Pantalytics cannot install this app on this Odoo.</div>
+                    <div class="fw-bold">Not Available</div>
+                    <div t-if="plan.enterprise.length">Needs Odoo Enterprise</div>
+                    <div t-if="plan.missing.length or plan.conflicts.length">Missing modules for this Odoo version</div>
+                    <div t-if="this.debugMode.isActive() and plan.missing.length" class="small o_pan_store_missing">Missing: <t t-out="plan.missing.join(', ')"/></div>
+                    <div t-if="this.debugMode.isActive() and plan.conflicts.length" class="small o_pan_store_conflicts">In several repositories: <t t-out="plan.conflicts.join(', ')"/></div>
+                    <div t-if="this.props.plan.paid">Paid app. Buy first, then install in Pantalytics.</div>
+                    <div t-elif="!this.props.canInstall">Install in Pantalytics</div>
+                    <div t-elif="!this.blockers and !plan.note">Not available for this Odoo instance</div>
                     <div t-if="this.showNote" class="o_pan_store_plan_note" t-out="plan.note"/>
                 </div>
                 <p t-elif="this.showNote" class="small text-muted o_pan_store_plan_note" t-out="plan.note"/>
                 <p t-if="!this.blocked and this.restarts" class="small text-muted o_pan_store_restarts">
-                    Odoo restarts while the app is added. That takes a few minutes.
-                </p>
-                <p t-elif="!this.blocked" class="small text-muted o_pan_store_local">
-                    Odoo installs the app now. The page reloads when it is done.
+                    Odoo restarts. This takes a few minutes.
                 </p>
                 <t t-if="this.showUnderstood">
                     <div class="alert alert-warning mb-2 o_pan_store_unreviewed" role="note">
-                        Pantalytics has not reviewed this app. Its code runs with full access to your Odoo data.
-                        Install it only if you trust <strong t-out="this.source"/>.
+                        Unreviewed. This app gets full access to your data. Source: <strong t-out="this.source"/>
                     </div>
                     <div class="form-check">
                         <input type="checkbox" class="form-check-input o_pan_store_understood" id="o_pan_store_understood"
@@ -140,11 +135,11 @@
                                t-att-class="{ 'is-invalid': this.state.needsTick and !this.state.understood }"
                                t-att-aria-describedby="this.state.needsTick and !this.state.understood ? 'o_pan_store_understood_needed' : false"/>
                         <label class="form-check-label" for="o_pan_store_understood">
-                            I trust this app and want to install it
+                            I trust this app
                         </label>
                         <div t-if="this.state.needsTick and !this.state.understood" id="o_pan_store_understood_needed"
                              class="invalid-feedback d-block o_pan_store_understood_needed">
-                            Tick the box to confirm, then press Install.
+                            Tick the box to install
                         </div>
                     </div>
                 </t>

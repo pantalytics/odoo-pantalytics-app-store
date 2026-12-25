@@ -80,14 +80,14 @@
                             <field name="answer_due" invisible="answer"/>
                         </group>
                     </group>
-                    <separator string="The problem"/>
+                    <separator string="Problem"/>
                     <field name="problem"/>
                     <div invisible="not spec">
-                        <separator string="What will be built"/>
+                        <separator string="Specification"/>
                         <field name="spec"/>
                     </div>
                     <div invisible="not decline_reason">
-                        <separator string="Why not"/>
+                        <separator string="Reason"/>
                         <field name="decline_reason"/>
                     </div>
                 </sheet>
@@ -115,8 +115,7 @@
         <field name="res_model">pan.apps.idea</field>
         <field name="view_mode">list,kanban,form</field>
         <field name="help" type="html">
-            <p class="o_view_nocontent_smiling_face">No ideas yet</p>
-            <p>Propose a feature for the apps every Pantalytics workspace shares. Each month the three ideas with the most votes are built.</p>
+            <p class="o_view_nocontent_smiling_face">No Ideas</p>
         </field>
     </record>
 
@@ -137,12 +136,7 @@
         <field name="arch" type="xml">
             <form string="Propose an Idea">
                 <field name="asked" invisible="1"/>
-                <p class="text-muted" invisible="asked">
-                    Say what gets in your way, in plain words. Your workspace proposes it, and every workspace can vote.
-                </p>
-                <div class="alert alert-info" role="alert" invisible="not asked">
-                    These ideas look close to yours. Vote for one of them, or propose yours if it is different.
-                </div>
+                <separator string="Similar Ideas" invisible="not asked"/>
                 <field name="similar_ids" invisible="not asked" readonly="1" nolabel="1">
                     <list>
                         <field name="title"/>
@@ -152,12 +146,12 @@
                 </field>
                 <group>
                     <field name="about" string="About"/>
-                    <field name="title" placeholder="Payslips for part-timers"/>
-                    <field name="problem" placeholder="What is hard today, and for whom?"/>
+                    <field name="title"/>
+                    <field name="problem"/>
                 </group>
                 <footer>
                     <button name="action_propose" type="object" string="Propose" class="btn-primary" invisible="asked"/>
-                    <button name="action_propose_anyway" type="object" string="Mine is different, propose it" class="btn-primary" invisible="not asked"/>
+                    <button name="action_propose_anyway" type="object" string="Propose Anyway" class="btn-primary" invisible="not asked"/>
                     <button string="Discard" special="cancel" class="btn-secondary"/>
                 </footer>
             </form>
