@@ -13,6 +13,7 @@ jobs:
         with:
           fetch-depth: 0
       - run: pipx run ruff==0.15.22 check . && pipx run ruff==0.15.22 format --check .
+      - run: cd tools && python3 test_release_gate.py
       - name: Version bump
         if: github.event_name == 'pull_request'
         run: BASE_REF="origin/${{ github.base_ref }}" tools/ci_version_bump.sh

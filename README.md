@@ -161,6 +161,32 @@ port carries the series' version and only what that series needs:
 `ir.config_parameter` getters on 20, and an anchor or two in the Apps
 kanban. `tools/ci_test.sh` takes the Odoo image from the manifest's series.
 
+## Release gate
+
+Every Pantalytics Odoo app runs the same check on its pull requests:
+`tools/release_gate.py`, through `.github/workflows/release-gate.yml`. A host
+can bring new code without upgrading the database, so a change must:
+
+1. raise the `version` of every module it touches;
+2. mark a new column on a model it does not define (`res.partner`,
+   `ir.module.module`) as `prefetch=False`, so an Odoo that missed the upgrade
+   keeps working. A field that already exists there: end its first line with
+   `# release-gate: existing column`.
+
+In another app's repository:
+
+```yaml
+name: Release gate
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  release-gate:
+    uses: pantalytics/odoo-pantalytics-app-store/.github/workflows/release-gate.yml@main
+```
+
+A change to the gate reaches every app as soon as it is on `main` here.
+
 ## License
 
 LGPL-3.0. See `LICENSE`. LGPL rather than AGPL so that apps under another
