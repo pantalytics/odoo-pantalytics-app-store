@@ -32,10 +32,7 @@ _logger = logging.getLogger(__name__)
 #: it already has.
 OPEN_TIMEOUT = 5
 #: The empty list, on an Odoo that is not connected.
-NOT_CONNECTED_HELP = (
-    '<p class="o_view_nocontent_smiling_face">Connect this Odoo to Pantalytics</p>'
-    "<p>Ideas come from Pantalytics. Connect this Odoo in Settings to see them.</p>"
-)
+NOT_CONNECTED_HELP = '<p class="o_view_nocontent_smiling_face">Not Connected</p><p>Connect under Settings > Apps.</p>'
 
 STATES = [
     ("proposed", "Proposed"),
@@ -52,25 +49,25 @@ OPEN = ("proposed", "voting")
 # What the platform's refusals mean on this screen. The store's own
 # sentences (link.REFUSALS) cover the rest: the key, the database.
 REFUSALS = {
-    "title": "Give the idea a title of 5 to 120 characters.",
-    "problem": "Describe the problem in plain words, in at most 4000 characters.",
-    "login": "Pantalytics could not tell who you are in this Odoo. Log in again and retry.",
-    "no_idea": "This idea is no longer there. Open Ideas again to see the list.",
-    "closed": "Voting on this idea has closed.",
-    "voted_this_week": "Your workspace already voted this week. The next vote opens on Monday.",
-    "not_paying": "Only workspaces on a paid plan can propose ideas and vote. You can upgrade under Billing at Pantalytics.",
-    "no_workspace": "This Odoo is not part of a Pantalytics workspace. Connect it again in Settings, Pantalytics Apps.",
-    "staging": "This database is a copy. Propose and vote from the production database.",
-    "about": "Choose what the idea is about.",
-    "state": "Pantalytics could not read this list. Open Ideas again.",
-    "steward_unconfigured": "Ideas are not open yet. Try again later.",
+    "title": "The title must have 5 to 120 characters.",
+    "problem": "The problem must have 1 to 4000 characters.",
+    "login": "Your login was not recognized. Log in again.",
+    "no_idea": "This idea no longer exists. Refresh the list.",
+    "closed": "Voting is closed.",
+    "voted_this_week": "Already voted this week. The next vote opens on Monday.",
+    "not_paying": "A paid plan is required. Upgrade under Billing in Pantalytics.",
+    "no_workspace": "Not connected. Connect under Settings > Apps.",
+    "staging": "This is a staging database. Propose and vote on production.",
+    "about": "Fill in About.",
+    "state": "Ideas were not loaded. Try again.",
+    "steward_unconfigured": "Ideas are not available yet.",
 }
 COPY_MESSAGE = REFUSALS["staging"]
 
 
 class PanAppsIdea(models.Model):
     _name = "pan.apps.idea"
-    _description = "Idea for a Pantalytics app"
+    _description = "Idea"
     _order = "votes desc, idea_id"
     _rec_name = "title"
 
@@ -81,14 +78,14 @@ class PanAppsIdea(models.Model):
     votes = fields.Integer(readonly=True)
     answer = fields.Selection(ANSWERS, readonly=True)
     answer_due = fields.Date("Answer by", readonly=True)
-    spec = fields.Text("What will be built", readonly=True)
-    decline_reason = fields.Text("Why not", readonly=True)
+    spec = fields.Text("Specification", readonly=True)
+    decline_reason = fields.Text("Reason", readonly=True)
     proposed_at = fields.Date(readonly=True)
     proposed_here = fields.Boolean("Proposed by Your Workspace", readonly=True)
-    voted_for = fields.Boolean("Your vote this week", readonly=True)
+    voted_for = fields.Boolean("Voted", readonly=True)
     can_vote = fields.Boolean(compute="_compute_can_vote")
 
-    _idea_id_unique = models.Constraint("unique(idea_id)", "An idea is shown once.")
+    _idea_id_unique = models.Constraint("unique(idea_id)", "Duplicate idea.")
 
     @api.depends("state")
     def _compute_can_vote(self):
@@ -204,7 +201,7 @@ class PanAppsIdea(models.Model):
             "type": "ir.actions.client",
             "tag": "display_notification",
             "params": {
-                "title": _("Ideas may be out of date"),
+                "title": _("Not Updated"),
                 "message": failed,
                 "type": "warning",
                 "sticky": False,
@@ -249,8 +246,8 @@ class PanAppsIdea(models.Model):
             "type": "ir.actions.client",
             "tag": "display_notification",
             "params": {
-                "title": _("Vote counted"),
-                "message": _("Your workspace voted for %s this week.", title),
+                "title": _("Voted"),
+                "message": _("%s", title),
                 "type": "success",
                 "sticky": False,
                 "next": {"type": "ir.actions.client", "tag": "soft_reload"},

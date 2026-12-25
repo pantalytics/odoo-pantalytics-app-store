@@ -121,8 +121,8 @@ class TestWorkspaceName(PanAppsCase):
 @tagged("post_install", "-at_install")
 class TestInstallHint(PanAppsCase):
     def test_the_install_hint_shows_above_results_only(self):
-        """ "To install, open this Odoo in your Pantalytics account." above
-        an empty page or "No apps match your search." is about nothing."""
+        """ "Install in Pantalytics" above
+        an empty page or "No Apps Found" is about nothing."""
         with file_open("pan_apps/static/src/store_search/store_search.js") as js:
             script = js.read()
         getter = script[script.index("get showPanelHint()") :]

@@ -41,7 +41,14 @@ from odoo.modules.module import Manifest
 
 from . import platform
 from .ir_module_module_self import CONNECT_MESSAGE
-from .link import NO_PERSON, NOT_NOW, REFUSALS, UNREADABLE, remember_notice
+from .link import (
+    NO_PERSON,
+    NOT_NOW,
+    REFUSALS,
+    UNREADABLE,
+    StoreRefused,
+    remember_notice,
+)
 from .link_sign_in import INSTALL_AFTER_CONNECT_PARAM
 
 _logger = logging.getLogger(__name__)
@@ -59,7 +66,11 @@ CATALOG_READ_PARAM = "pan_apps.catalog_read"
 #: When a store read last failed: a refusal (a copy's 403 `staging`, a
 #: host that is down) is tried again an hour later, not every minute.
 SYNC_TRIED_PARAM = "pan_apps.sync_tried"
-COPY_MESSAGE = "This database is a copy. Install apps on the production database."
+#: The sentence `last_error` still holds from before 19.0.1.24.0.
+NOT_HOSTED_BEFORE = (
+    "Pantalytics does not host this Odoo, so it cannot install apps here."
+)
+COPY_MESSAGE = "This is a staging database. Install apps on production."
 
 
 def _is_url(icon):
@@ -86,6 +97,11 @@ class IrModuleModule(models.Model):
     # whether it needs a plan.
     # prefetch=False: a database that missed its -u lacks these columns, and
     # every read of a module (Mail Pro reads installed_version) would fail.
+    #: A newer version of an app placed by hand on an Odoo that installs our
+    #: apps itself: its folder is not ours to replace, so the card links to
+    #: the releases instead of offering Update.
+    pan_newer_version = fields.Char(readonly=True, copy=False)
+    pan_releases_url = fields.Char(compute="_compute_pan_releases_url")
     pan_source = fields.Json(readonly=True, copy=False, prefetch=False)
     pan_paid = fields.Boolean(readonly=True, copy=False, prefetch=False)
     # Apps' side panel lists these under APPS; ours come first.
@@ -158,7 +174,7 @@ class IrModuleModule(models.Model):
             # Nor does the platform add a repository to it.
             link._pan_keep_repo_add({"repo_add": "not_hosted"})
             vals = {"last_sync": fields.Datetime.now()}
-            if link.last_error == REFUSALS["not_hosted"]:
+            if link.last_error in (REFUSALS["not_hosted"], NOT_HOSTED_BEFORE):
                 vals["last_error"] = False
             link.sudo().write(vals)
             return
@@ -261,6 +277,8 @@ class IrModuleModule(models.Model):
                 "pan_update_available": update,
                 "pan_updating": updating,
                 "pan_source": source,
+                "pan_newer_version": bool(local and record)
+                and record._pan_newer_by_hand(app.get("version")),
                 "pan_paid": bool(app.get("paid")),
                 **self._pan_listing_vals(app.get("listing")),
                 **self._pan_plan_vals(app),
@@ -323,7 +341,8 @@ class IrModuleModule(models.Model):
     @api.model
     def _pan_sync_guarded(self):
         """_pan_sync for a cron or a side step: a failure is recorded on the
-        link, never raised."""
+        link, never raised. A server at work on this Odoo ("busy") is no
+        failure: it is asked again at the next run."""
         link = self.env["pan.apps.link"].current()
         if not link.is_connected():
             return False
@@ -331,6 +350,11 @@ class IrModuleModule(models.Model):
             with self.env.cr.savepoint():
                 self._pan_sync()
         except Exception as error:  # noqa: BLE001 - recorded, never raised
+            status = getattr(error, "status", "")
+            if status in ("busy", "too_soon"):
+                # Ours to ask again, at the next run. Busy says the server
+                # is Pantalytics' own; too_soon says nothing of it.
+                return status == "busy"
             _logger.warning("[Apps] store sync failed: %s", error)
             link._keep_refusal(error)
             link.sudo().write({"last_error": str(error)[:250]})
@@ -423,7 +447,7 @@ class IrModuleModule(models.Model):
         Odoo's own Install refuses anyone else (`assert_log_admin_access`).
         Asked before any path is chosen, so no work is queued first."""
         if not self.env.su and not self.env.user.has_group("base.group_system"):
-            raise AccessError(_("Only an administrator can install or update apps."))
+            raise AccessError(_("Only administrators can install or update apps."))
 
     def _pan_refuse_on_copy(self):
         if self.env["pan.apps.link"].is_copy():
@@ -436,9 +460,7 @@ class IrModuleModule(models.Model):
             "tag": "display_notification",
             "params": {
                 "title": _("Installing %s", names),
-                "message": _(
-                    "This takes a few minutes. Odoo restarts once to load it."
-                ),
+                "message": _("Odoo restarts once. This takes a few minutes."),
                 "type": "info",
                 "sticky": False,
                 # Only the cards again: the search the person typed stays,
@@ -447,57 +469,90 @@ class IrModuleModule(models.Model):
             },
         }
 
-    def _pan_install(self):
+    def _pan_may_install(self):
+        """Raise where these apps cannot be installed; else the path."""
         self._pan_check_admin()
         self._pan_refuse_on_copy()
         path = self._pan_path()
         if path == "blocked":
-            self.ensure_one()
-            raise self.env["pan.apps.link"]._sign_in_first(self.pan_store_key)
+            keys = ",".join(self.mapped("pan_store_key"))
+            raise self.env["pan.apps.link"]._sign_in_first(keys)
         if path == "self":
-            self.ensure_one()
             self._pan_refuse_here()
-            if not self.pan_paid or self._pan_connected():
-                # The cron installs it.
+        return path
+
+    def _pan_install(self):
+        path = self._pan_may_install()
+        keys = ",".join(self.mapped("pan_store_key"))
+        if path == "self":
+            if self._pan_connected() or not any(self.mapped("pan_paid")):
+                # The cron installs them, one after the other.
                 self._pan_queue("install")
                 return self._pan_installing()
         if not self._pan_connected():
             # Connect first, then the install runs by itself once approved.
-            self.ensure_one()
             # Back on this app's page after the approval, where it shows
             # Installing, unless the caller said where (Mail Pro's gate).
-            back = self.env.context.get("pan_apps_back") or f"/odoo/apps/{self.id}"
+            back = self.env.context.get("pan_apps_back") or (
+                f"/odoo/apps/{self.id}" if len(self) == 1 else "/odoo/apps"
+            )
             Link = self.env["pan.apps.link"].with_context(pan_apps_back=back)
             action = Link.action_connect()
             self.env["ir.config_parameter"].sudo().set_param(
-                INSTALL_AFTER_CONNECT_PARAM, self.pan_store_key
+                INSTALL_AFTER_CONNECT_PARAM, keys
             )
             return action
         self._pan_install_hosted()
         return self._pan_installing()
 
     def _pan_install_hosted(self):
-        """Ask the platform to install these apps through its provider."""
+        """Ask the platform to install these apps through its provider. One
+        whose turn it is not yet (the server works on another) waits in the
+        queue. Returns the ones that wait."""
+        waiting = self._pan_ask(platform.INSTALL_PATH, "install", {"auto_update": True})
+        (self - waiting).sudo().write(
+            {"pan_store_state": "installing", "pan_store_error": False}
+        )
+        if self - waiting:
+            self.env.ref("pan_apps.cron_sync")._trigger()
+        return waiting
+
+    def _pan_ask(self, path, operation, extra=None):
+        """Ask the platform for `operation` on each of these apps, and queue
+        those it is too busy for: `cron_sync` asks again every minute.
+        Returns the queued ones."""
         link = self._pan_link()
+        waiting = self.browse()
         for module in self:
-            link.store_call(
-                platform.INSTALL_PATH,
-                {"app": module.pan_store_key, "auto_update": True},
-            )
-            module.sudo().write(
-                {"pan_store_state": "installing", "pan_store_error": False}
-            )
-        self.env.ref("pan_apps.cron_sync")._trigger()
+            try:
+                link.store_call(path, {"app": module.pan_store_key, **(extra or {})})
+            except StoreRefused as error:
+                if error.status != "busy":
+                    raise
+                module._pan_queue(operation, wake=False)
+                waiting |= module
+        return waiting
 
     def button_immediate_install(self):
         ours = self._pan_from_store()
         if ours and ours == self:
             return ours._pan_install()
-        if ours:
-            raise UserError(
-                _("Install %s on its own first.", ", ".join(ours.mapped("shortdesc")))
-            )
-        return super().button_immediate_install()
+        if not ours:
+            return super().button_immediate_install()
+        # Both: Odoo's part first, in this request; ours restarts Odoo.
+        ours._pan_may_install()
+        done = super(IrModuleModule, self - ours).button_immediate_install()
+        # Odoo committed and has a new registry: what is left, read again.
+        ours = self.env["ir.module.module"].browse(ours.ids)._pan_from_store()
+        if not ours:
+            return done
+        action = ours._pan_install()
+        if action.get("tag") != "display_notification":
+            return action  # to the approval page
+        # Odoo's own next step reloads the screen, for the menus that came;
+        # the line about ours is on the screen after it.
+        remember_notice(action["params"]["title"], action["params"]["message"])
+        return done
 
     def button_install(self):
         ours = self._pan_from_store()
@@ -523,24 +578,24 @@ class IrModuleModule(models.Model):
         asked once more, and when it still cannot be read the install does
         not start and the card says so."""
         params = self.env["ir.config_parameter"].sudo()
-        key = params.get_param(INSTALL_AFTER_CONNECT_PARAM)
-        if not key:
+        keys = (params.get_param(INSTALL_AFTER_CONNECT_PARAM) or "").split(",")
+        if not any(keys):
             return
         params.set_param(INSTALL_AFTER_CONNECT_PARAM, False)
-        module = self.sudo().search([("pan_store_key", "=", key)], limit=1)
-        if not module or not module._pan_from_store():
+        module = self.sudo().search([("pan_store_key", "in", keys)])._pan_from_store()
+        if not module:
             return
+        names = ", ".join(m.shortdesc or m.name for m in module)
         if not synced and not self._pan_sync_guarded():
             message = _(
-                "Pantalytics did not answer, so %s was not installed. "
-                "Press Activate again in a minute.",
-                module.shortdesc or module.name,
+                "%s was not installed: Pantalytics did not answer. Try again in a minute.",
+                names,
             )
             link = self._pan_connected()
             if link:
                 link.sudo().write({"last_error": message[:250]})
             remember_notice(
-                _("%s did not start", module.shortdesc or module.name),
+                _("%s did not start", names),
                 message,
                 "warning",
             )
@@ -554,7 +609,7 @@ class IrModuleModule(models.Model):
             if link:
                 link.sudo().write({"last_error": str(error)[:250]})
             remember_notice(
-                _("%s did not start", module.shortdesc or module.name),
+                _("%s did not start", names),
                 str(error)[:250],
                 "danger",
             )
@@ -564,6 +619,10 @@ class IrModuleModule(models.Model):
         params = (action or {}).get("params") or {}
         if params.get("title"):
             remember_notice(params["title"], params.get("message") or "")
+
+    def action_pan_releases(self):
+        self.ensure_one()
+        return {"type": "ir.actions.act_url", "url": self.pan_releases_url}
 
     def action_pan_update(self):
         """Update now, not at the next automatic one: the server pulls the app's
@@ -585,11 +644,13 @@ class IrModuleModule(models.Model):
 
     def _pan_update_hosted(self):
         """Ask the platform to update these apps."""
-        link = self._pan_link()
-        for module in self:
-            link.store_call(platform.UPDATE_PATH, {"app": module.pan_store_key})
-            module.sudo().write({"pan_updating": True, "pan_update_available": False})
-        self.env.ref("pan_apps.cron_sync")._trigger()
+        waiting = self._pan_ask(platform.UPDATE_PATH, "update")
+        (self - waiting).sudo().write(
+            {"pan_updating": True, "pan_update_available": False}
+        )
+        if self - waiting:
+            self.env.ref("pan_apps.cron_sync")._trigger()
+        return waiting
 
     def action_pan_retry_sync(self):
         self._pan_check_admin()
