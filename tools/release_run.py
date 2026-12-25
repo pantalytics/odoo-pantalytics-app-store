@@ -12,7 +12,8 @@ release_gate.py reads the source; this runs it. It installs the modules from
 2. `-u` runs while something else writes contacts and the modules' own crons
    are busy. It must finish, and everything must work afterwards.
 
-Needs Odoo (--odoo, default `odoo`) and PostgreSQL through the PG* variables.
+Needs Odoo (--odoo, default `odoo`) and PostgreSQL through the PG* variables,
+and Playwright for the steps in a browser.
 """
 
 import argparse
@@ -30,8 +31,14 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from http.cookiejar import CookieJar
 from pathlib import Path
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
 
 PORTS = [int(os.environ.get("RELEASE_RUN_PORT", "8169")) + extra for extra in (0, 5)]
 ACTIONS = os.environ.get("GITHUB_ACTIONS")
@@ -275,6 +282,16 @@ class Visitor:
             ),
             ("the modules' own records", False, lambda: self.own_models(modules)),
         ]
+        with Screen(self.url) if sync_playwright else nullcontext() as screen:
+            if screen:
+                steps += [
+                    ("signing in with a browser", True, screen.sign_in),
+                    ("contacts in the browser", False, screen.contacts),
+                    ("a new contact in the browser", False, screen.new_contact),
+                ]
+            yield from self.walk(steps)
+
+    def walk(self, steps):
         for name, needed, step in steps:
             error = None
             try:
@@ -284,6 +301,54 @@ class Visitor:
                     f"{type(failure).__name__}: {str(failure).splitlines()[0][:300]}"
                 )
             yield name, needed, error
+
+
+class Screen:
+    """The same administrator in a real browser. A script or template that
+    breaks leaves a white screen while the server answers everything."""
+
+    def __init__(self, url):
+        self.url, self.errors = url, []
+
+    def __enter__(self):
+        self.driver = sync_playwright().start()
+        self.browser = self.driver.chromium.launch(args=["--no-sandbox"])
+        self.page = self.browser.new_page()
+        self.page.set_default_timeout(45000)
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        return self
+
+    def __exit__(self, *_error):
+        self.browser.close()
+        self.driver.stop()
+
+    def expect(self, selector):
+        """The element shows, and no error dialog opens on top of it."""
+        try:
+            self.page.locator(f"{selector}, .o_error_dialog").first.wait_for()
+            self.page.wait_for_timeout(1500)
+            dialog = self.page.locator(".o_error_dialog")
+            if dialog.count():
+                raise RuntimeError(f"error dialog: {dialog.first.inner_text()}")
+        except Exception as error:
+            raise RuntimeError(" ".join([*self.errors, str(error)])) from None
+        finally:
+            self.errors.clear()
+
+    def sign_in(self):
+        self.page.goto(f"{self.url}/web/login")
+        self.page.fill("input[name=login]", "admin")
+        self.page.fill("input[name=password]", "admin")
+        self.page.click("button[type=submit]")
+        self.expect(".o_main_navbar")
+
+    def contacts(self):
+        self.page.goto(f"{self.url}/odoo/action-base.action_partner_form")
+        self.expect(".o_kanban_view, .o_list_view")
+
+    def new_contact(self):
+        self.page.goto(f"{self.url}/odoo/action-base.action_partner_form/new")
+        self.expect(".o_form_view")
 
 
 class Traffic:
@@ -434,7 +499,7 @@ def main():
         print(ERROR + (failure.replace("\n", "%0A") if ERROR else failure))
     if failures:
         sys.exit(1)
-    print("release run: ok")
+    print("release run: ok" + ("" if sync_playwright else ", without a browser"))
 
 
 if __name__ == "__main__":
