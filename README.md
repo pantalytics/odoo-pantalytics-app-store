@@ -190,13 +190,14 @@ the check does two things.
 the old version is installed, the new code starts on that database, and the
 upgrade runs while contacts are written and the module's crons are busy. Then
 it signs in and opens contacts, users, apps, settings and the module's own
-records. Sign-in and reading must work before the upgrade; everything must
+records, and does the same in a real browser: a script that breaks leaves a
+white screen while the server reports nothing. Sign-in and reading must work before the upgrade; everything must
 work after it. What stops working only in between is a warning: prefer adding
 a column in one release and using it in the next.
 
 Not covered: modules that need Odoo Enterprise or an app from a private
-repository (the check says so), errors that only a browser shows, and data
-that only a customer has.
+repository (the check says so), screens other than the first one and
+contacts, and data that only a customer has.
 
 Each rule comes from an outage repeated on a test database (2026-12-25).
 

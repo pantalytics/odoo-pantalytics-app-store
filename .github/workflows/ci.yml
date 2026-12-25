@@ -39,6 +39,16 @@ jobs:
       # The same release with this code and no -u, as a host can leave it.
       - run: tools/ci_test.sh --mode=behind
 
+  trial:
+    # The release gate's trial run on this app, so a change to the run itself
+    # is tried before every other app gets it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: tools/release_run.sh origin/main 19.0 --modules pan_apps
+
   e2e:
     # The store on a self-hosted Odoo, end to end: docs/plans/self-hosted.md.
     runs-on: ubuntu-latest

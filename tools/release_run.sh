@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # The trial run (release_run.py) in the Odoo image, for a checkout and its base:
 #
-#   tools/release_run.sh origin/main [19.0]
+#   tools/release_run.sh origin/main [19.0 [--modules pan_apps]]
 #
 # Run it in the app's checkout. Needs Docker. Apps on Odoo Enterprise are
 # skipped with a note: the image is Community.
 set -euo pipefail
 BASE=$1
 SERIES=${2:-19.0}
+shift $(($# < 2 ? $# : 2))
 TOOLS=$(cd "$(dirname "$0")" && pwd)
 WORK=$(mktemp -d)
 NAME="release-run-$$"
@@ -40,5 +41,7 @@ docker run --rm --network "$NAME" --user root --entrypoint bash \
         if [ -f /work/new/requirements.txt ]; then
             pip3 install -q --break-system-packages -r /work/new/requirements.txt
         fi
+        pip3 install -q --break-system-packages --ignore-installed playwright==1.56.0
+        playwright install --with-deps --only-shell chromium >/dev/null
         python3 /tools/release_run.py --old /work/old --new /work/new --path /work/apps \
-            --path /usr/lib/python3/dist-packages/odoo/addons'
+            --path /usr/lib/python3/dist-packages/odoo/addons "$@"' trial "$@"
