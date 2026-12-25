@@ -130,7 +130,9 @@ class TestRepoAdd(PanAppsCase):
     def _wizard(self, url):
         return self.env["pan.apps.repo.add"].create({"url": url})
 
-    def test_add_sends_the_trimmed_address_and_reads_the_store(self):
+    def test_add_sends_the_trimmed_address_and_answers_before_the_restart(self):
+        """The server fetches the code and restarts this Odoo within a
+        second: a second call in the same request would lose the answer."""
         self._connect()
         self.platform.answers[platform.REPO_ADD_PATH] = (
             200,
@@ -143,11 +145,11 @@ class TestRepoAdd(PanAppsCase):
             (method, path, body, key),
             ("POST", platform.REPO_ADD_PATH, {"db_uuid": self.uuid, "repo": REPO}, KEY),
         )
-        self.assertIn(platform.STATE_PATH, self.platform.paths()[1:])
+        self.assertEqual(self.platform.paths(), [platform.REPO_ADD_PATH])
         self.assertEqual(action["tag"], "display_notification")
         self.assertEqual(
             action["params"]["message"],
-            "Added acme/odoo-addons. Its apps are in Find More Apps.",
+            "acme/odoo-addons added. Its apps are in Find More Apps.",
         )
         self.assertEqual(
             action["params"]["next"], {"type": "ir.actions.act_window_close"}
@@ -266,10 +268,10 @@ class TestRepoAdd(PanAppsCase):
         self.assertEqual(self.platform.calls, [])
 
     def test_not_connected_says_connect_first(self):
-        with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
+        with self.assertRaisesRegex(RedirectWarning, "Not connected"):
             self._wizard(REPO).action_add()
         self._connect().status = "revoked"
-        with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
+        with self.assertRaisesRegex(RedirectWarning, "Not connected"):
             self._wizard(REPO).action_add()
         self.assertNotIn(platform.REPO_ADD_PATH, self.platform.paths())
 
@@ -277,7 +279,7 @@ class TestRepoAdd(PanAppsCase):
         self._connect()
         self.params.set_param("database.is_neutralized", True)
         self.platform.calls.clear()
-        with self.assertRaisesRegex(UserError, "copy"):
+        with self.assertRaisesRegex(UserError, "staging database"):
             self._wizard(REPO).action_add()
         self.assertEqual(self.platform.calls, [])
 
@@ -420,7 +422,7 @@ class TestRepoAddWizard(PanAppsCase):
         arch = self._form()
         self.assertIn('string="Add from GitHub"', arch)
         self.assertIn('placeholder="https://github.com/..."', arch)
-        self.assertIn("For a private repository, connect GitHub first.", arch)
+        self.assertIn("GitHub: Not Connected", arch)
         self.assertIn('string="Connect GitHub"', arch)
         footer = arch[arch.index("<footer") :]
         self.assertLess(footer.index('string="Add"'), footer.index('string="Cancel"'))
@@ -446,7 +448,7 @@ class TestRepoAddWizard(PanAppsCase):
         wizard = self.env["pan.apps.repo.add"].create({})
         self.assertEqual(
             wizard.github_note,
-            "GitHub connected as acme, acme-labs. Private repositories work too.",
+            "GitHub: Connected as acme, acme-labs",
         )
 
     def test_not_connected_has_no_connected_line(self):

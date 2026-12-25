@@ -24,7 +24,7 @@ class TestSignInButton(PanAppsCase):
         with self.assertRaises(RedirectWarning) as caught:
             button()
         message, action, label, context = caught.exception.args
-        self.assertEqual(message, "Connect this Odoo to Pantalytics first.")
+        self.assertEqual(message, "Not connected. Connect under Settings > Apps.")
         self.assertEqual((action, label), (self.action.id, "Connect"))
         return context
 
@@ -57,7 +57,7 @@ class TestSignInButton(PanAppsCase):
         self.Module._pan_run_queued(record.name, "install")
         self.assertEqual(
             record.pan_store_error,
-            "Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps.",
+            "Not connected. Connect under Settings > Apps.",
         )
 
     def test_only_an_administrator_signs_in(self):

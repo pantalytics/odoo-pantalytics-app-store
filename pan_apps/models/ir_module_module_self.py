@@ -100,6 +100,7 @@ import importlib
 import json
 import logging
 import os
+import re
 import shutil
 import threading
 import time
@@ -157,7 +158,7 @@ PING_TIMEOUT = 5
 # What `other_databases` raises when it cannot tell.
 CANNOT_TELL = (OSError, LookupError, psycopg2.Error)
 ODOO_SH_PATHS = ("/home/odoo/src/odoo", "/home/odoo/data")
-CONNECT_MESSAGE = "Connect this Odoo to Pantalytics first: Settings, Pantalytics Apps."
+CONNECT_MESSAGE = "Not connected. Connect under Settings > Apps."
 MODULE_OPERATIONS = ("to install", "to upgrade", "to remove")
 
 purge_python = fresh_code.purge_python
@@ -518,7 +519,7 @@ class IrModuleModule(models.Model):
         )
         raise UserError(
             _(
-                "This Odoo runs on Odoo.sh, which builds every branch from your project's git repository, so an app installed here would be gone at the next build. Add %(repos)s (branch %(series)s) as a git submodule of your project repository and push; Odoo.sh then has %(app)s on every build, and you install it from Apps.",
+                "On Odoo.sh, add %(repos)s (branch %(series)s) as a git submodule of your project and push. Then install %(app)s from Apps.",
                 repos=repos,
                 series=series(),
                 app=self.shortdesc or self.name,
@@ -542,7 +543,7 @@ class IrModuleModule(models.Model):
             )
             raise UserError(
                 _(
-                    "Cannot install or update %(app)s: Odoo cannot tell whether other databases use its data_dir %(folder)s (%(error)s).",
+                    "%(app)s was not installed or updated. Cannot check which databases use data_dir %(folder)s: %(error)s",
                     app=app,
                     folder=data_dir(),
                     error=" ".join(str(error).split())[:200],
@@ -558,7 +559,7 @@ class IrModuleModule(models.Model):
         )
         raise UserError(
             _(
-                "Cannot install or update %(app)s: other databases use the same data_dir (%(folder)s), and their code would change too. Give this database its own db_name and data_dir, with its filestore and addons, and try again.",
+                "%(app)s was not installed or updated. Other databases use the same data_dir (%(folder)s). Give this database its own db_name and data_dir, with its filestore and addons, and try again.",
                 app=app,
                 folder=data_dir(),
             )
@@ -582,9 +583,35 @@ class IrModuleModule(models.Model):
         want = self._pan_series_commit(source)
         return bool(have and want and have != want)
 
+    def _pan_newer_by_hand(self, version):
+        """The catalog's version when this installed app is older and its
+        folder is not one we placed, else False."""
+        self.ensure_one()
+        if (
+            self.state not in ("installed", "to upgrade")
+            or not isinstance(version, str)
+            or not re.fullmatch(r"\d+(\.\d+){2,4}", version)
+            or not version.startswith(series() + ".")
+            or self_install.installed_commit(addons_dir(), self.name)
+        ):
+            return False
+        have = parse_version(self.latest_version or "0")
+        return version if have < parse_version(version) else False
+
+    @api.depends("pan_source", "pan_newer_version")
+    def _compute_pan_releases_url(self):
+        for module in self:
+            source = module.pan_source if isinstance(module.pan_source, dict) else {}
+            repo = str(source.get("repo") or "")
+            module.pan_releases_url = (
+                f"{repo.removesuffix('.git')}/releases"
+                if module.pan_newer_version and repo.startswith("https://github.com/")
+                else False
+            )
+
     # ---- the queue -----------------------------------------------------
 
-    def _pan_queue(self, operation):
+    def _pan_queue(self, operation, wake=True):
         """Queue an install or update of these apps for the cron, show it
         on their cards and wake the cron."""
         params = self.env["ir.config_parameter"].sudo()
@@ -596,7 +623,8 @@ class IrModuleModule(models.Model):
             else:
                 vals = {"pan_updating": True, "pan_update_available": False}
             module.sudo().write(vals)
-        self.env.ref("pan_apps.cron_sync")._trigger()
+        if wake:
+            self.env.ref("pan_apps.cron_sync")._trigger()
 
     @api.model
     def _pan_queued(self):
@@ -648,12 +676,7 @@ class IrModuleModule(models.Model):
         others = self._pan_other_operations(exclude)
         if others:
             _logger.info("[Apps] waiting for module operations: %s", others[:5])
-            raise Busy(
-                _(
-                    "Odoo is busy installing or updating another app. "
-                    "It tries again on its own in a minute."
-                )
-            )
+            raise Busy(_("Waiting for another install. Next try in a minute."))
         cr = self.env.cr
         cr.execute("SHOW lock_timeout")
         (before,) = cr.fetchone()
@@ -663,12 +686,7 @@ class IrModuleModule(models.Model):
                 cr.execute("SELECT id FROM ir_cron FOR UPDATE")
                 cr.execute("SET LOCAL lock_timeout = %s", [before])
         except psycopg2.OperationalError as error:
-            raise Busy(
-                _(
-                    "Odoo is busy with another task. "
-                    "It tries again on its own in a minute."
-                )
-            ) from error
+            raise Busy(_("Waiting for another task. Next try in a minute.")) from error
 
     @api.model
     def _pan_auto_update_due(self, auto_update):
@@ -751,10 +769,14 @@ class IrModuleModule(models.Model):
             if path == "blocked":
                 raise UserError(_(CONNECT_MESSAGE))
             if path == "hosted":
-                if operation == "install":
-                    record._pan_install_hosted()
+                if operation == "update":
+                    waiting = record._pan_update_hosted()
+                elif record.state == "uninstalled":
+                    waiting = record._pan_install_hosted()
                 else:
-                    record._pan_update_hosted()
+                    waiting = None  # the install before it brought it along
+                if waiting:
+                    result = PENDING
             elif operation == "install":
                 result = record._pan_self_install()
             else:
@@ -779,7 +801,7 @@ class IrModuleModule(models.Model):
     def _pan_gave_up(self, record, operation, attempts):
         what = _("Installing") if operation == "install" else _("Updating")
         return _(
-            "%(what)s %(app)s was stopped %(times)s times before it finished, most likely by Odoo's time limit for scheduled actions (limit_time_real_cron, else limit_time_real). Raise that limit, restart Odoo and try again.",
+            "%(what)s %(app)s was stopped %(times)s times before it finished. Raise limit_time_real_cron (or limit_time_real), restart Odoo and try again.",
             what=what,
             app=record.shortdesc or record.name,
             times=attempts,
@@ -878,10 +900,11 @@ class IrModuleModule(models.Model):
         for module in self.sudo().search(
             [("state", "=", "installed"), ("name", "=like", "pan\\_%")]
         ):
-            manifest = get_manifest(module.name)
+            path = get_module_path(module.name, display_warning=False)
+            manifest = path and get_manifest(module.name)
             if not manifest or module.name in placed or not module.latest_version:
                 continue
-            path = os.path.realpath(get_module_path(module.name))
+            path = os.path.realpath(path)
             folder = os.path.dirname(path)
             if module.pan_store_key or module.name == "pan_apps":
                 folders.add(folder)
@@ -1037,7 +1060,7 @@ class IrModuleModule(models.Model):
         if not lock:
             raise self_install.SelfInstallError(
                 _(
-                    "%s needs Python packages that are not a full lock (every package and each of its dependencies pinned, with hashes). This Odoo installs only a lock: pip would otherwise put unpinned dependencies first on Python's path, over Odoo's own. Ask Pantalytics for a version of the app with a lock.",
+                    "%s was not installed: its Python packages are not fully pinned with hashes. Mail support@pantalytics.com.",
                     app,
                 )
             )
@@ -1055,7 +1078,7 @@ class IrModuleModule(models.Model):
             if not self_install.pip_available():
                 raise self_install.SelfInstallError(
                     _(
-                        "This app needs Python packages (%(packages)s) and pip is not installed for the Python Odoo runs on (%(python)s). Install pip and try again.",
+                        "This app needs Python packages (%(packages)s). Install pip for %(python)s and try again.",
                         packages=", ".join(f"{n}=={v}" for n, v, _r in union)[:200],
                         python=self_install.sys.executable,
                     )
@@ -1066,28 +1089,28 @@ class IrModuleModule(models.Model):
             if status == "failed":
                 shutil.rmtree(job, ignore_errors=True)
                 raise self_install.SelfInstallError(
-                    _("pip could not install the app's Python packages: %s", detail)
+                    _("Python packages were not installed: %s", detail)
                 )
             if status in ("none", "running"):
                 if status == "none":
                     self_install.start_pip(union, job)
                     _logger.info("[Apps] pip installs the Python packages of %s", app)
                 return _(
-                    "Installing the Python packages of %s with pip; this takes a few minutes.",
+                    "Installing the Python packages of %s. This takes a few minutes.",
                     app,
                 )
             self_install.finish_pip(job, folder, union)
             _logger.info("[Apps] the Python packages of %s are in %s", app, folder)
         if site_dir and not self_install.pth_applies(data_dir()):
             why = _(
-                "Odoo was not started as odoo, odoo-bin or python -m odoo with data_dir %s, which is what the file in the user site-packages checks",
+                "Odoo was not started as odoo, odoo-bin or python -m odoo with data_dir %s",
                 data_dir(),
             )
             site_dir = None
         if not site_dir:
             raise self_install.SelfInstallError(
                 _(
-                    "%(app)s's Python packages are installed, but pan_apps cannot have Python load them at Odoo's start: %(why)s. Set PYTHONPATH=%(folder)s for Odoo, restart Odoo and press %(button)s again.",
+                    "The Python packages of %(app)s are not loaded: %(why)s. Set PYTHONPATH=%(folder)s, restart Odoo and press %(button)s again.",
                     app=app,
                     why=why,
                     folder=folder,
@@ -1097,11 +1120,11 @@ class IrModuleModule(models.Model):
         self_install.write_pth(site_dir, series(), data_dir(), folder)
         if operation == "install":
             return _(
-                "Restart Odoo to finish installing %s: its Python packages load at start.",
+                "Restart Odoo to finish installing %s.",
                 app,
             )
         return _(
-            "Restart Odoo to finish updating %s: its Python packages load at start.",
+            "Restart Odoo to finish updating %s.",
             app,
         )
 
@@ -1216,7 +1239,7 @@ class IrModuleModule(models.Model):
             except OSError as error:
                 swap.rollback()
                 raise self_install.SelfInstallError(
-                    _("The app's code could not be put in place: %s", error)
+                    _("The app's files were not copied: %s", error)
                 ) from error
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -1246,9 +1269,7 @@ class IrModuleModule(models.Model):
             cr.execute("SELECT FROM ir_cron FOR UPDATE")
         except psycopg2.OperationalError as error:
             cr.rollback()
-            raise Busy(
-                _("Odoo is busy with another task. Try again in a minute.")
-            ) from error
+            raise Busy(_("Another task is running. Try again in a minute.")) from error
         cr.execute("SELECT name, state FROM ir_module_module")
         before = dict(cr.fetchall())
         function(self)
@@ -1319,7 +1340,7 @@ class IrModuleModule(models.Model):
     def _pan_fail(self, module_id, error, new_names=()):
         """Record the failure on the card and say it."""
         lines = [line.strip() for line in str(error).splitlines() if line.strip()]
-        message = " ".join(lines[:3])[:500] or _("The install did not go through.")
+        message = " ".join(lines[:3])[:500] or _("Install failed.")
         Module = self.env["ir.module.module"].sudo()
         # Records Odoo wrote for modules whose code is gone again.
         for orphan in Module.search(

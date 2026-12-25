@@ -12,6 +12,8 @@
                 <field name="pan_update_available"/>
                 <field name="pan_updating"/>
                 <field name="pan_card_line"/>
+                <field name="pan_newer_version"/>
+                <field name="pan_releases_url"/>
             </xpath>
             <!-- A click on the card opens the app's page here; the links to
                  odoo.com are for developer mode. -->
@@ -52,6 +54,7 @@
                 <button invisible="state != 'uninstalled' or pan_store_state != 'installing'" class="btn btn-sm btn-secondary" disabled="1">Installing</button>
                 <button type="object" name="action_pan_update" class="btn btn-primary btn-sm" invisible="state != 'installed' or not pan_update_available or pan_updating" groups="base.group_system">Update</button>
                 <button invisible="not pan_updating" class="btn btn-sm btn-secondary" disabled="1">Updating</button>
+                <a t-if="record.pan_releases_url.raw_value" t-att-href="record.pan_releases_url.raw_value" target="_blank" class="btn btn-sm btn-secondary pan_apps_newer">Version <t t-esc="record.pan_newer_version.value"/></a>
             </xpath>
             <xpath expr="//footer" position="before">
                 <p t-if="record.pan_store_error.raw_value and record.pan_store_state.raw_value == 'failed'" class="text-danger small my-1 lh-sm pan_apps_error">
@@ -77,6 +80,9 @@
                 <button invisible="state != 'uninstalled' or pan_store_state != 'installing'" class="btn btn-secondary me-1" disabled="1">Installing</button>
                 <button name="action_pan_update" string="Update" type="object" class="btn btn-primary me-1" invisible="state != 'installed' or not pan_update_available or pan_updating" groups="base.group_system"/>
                 <button invisible="not pan_updating" class="btn btn-secondary me-1" disabled="1">Updating</button>
+                <field name="pan_newer_version" invisible="1"/>
+                <button name="action_pan_releases" string="New Version" type="object" class="btn btn-secondary me-1 pan_apps_newer" invisible="not pan_releases_url"/>
+                <field name="pan_releases_url" invisible="1"/>
             </xpath>
             <xpath expr="//field[@name='icon_image']" position="attributes">
                 <attribute name="invisible">pan_icon_url</attribute>

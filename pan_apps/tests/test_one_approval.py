@@ -111,7 +111,7 @@ class TestOneApproval(PanAppsCase):
         self._return()
         notice = self.session[link_module.NOTICE_KEY]
         self.assertEqual(notice["title"], "Connected")
-        self.assertEqual(notice["message"], "This Odoo is connected to Pantalytics.")
+        self.assertEqual(notice["message"], "Connected to Pantalytics")
         self.assertEqual(notice["type"], "success")
         self.assertTrue(self.env.user.sudo().pan_apps_person_key)
         # With the workspace named in the signed answer.
@@ -120,7 +120,7 @@ class TestOneApproval(PanAppsCase):
         self.Link.action_connect()
         self._return()
         notice = self.session[link_module.NOTICE_KEY]
-        self.assertEqual(notice["message"], "This Odoo is connected to Acme BV.")
+        self.assertEqual(notice["message"], "Connected to Acme BV")
 
     def test_the_way_back_says_when_nothing_is_in_yet(self):
         self.Link.action_connect()
@@ -128,7 +128,7 @@ class TestOneApproval(PanAppsCase):
         self._return()
         self.assertEqual(self.Link.current().status, "pending")
         notice = self.session[link_module.NOTICE_KEY]
-        self.assertEqual(notice["title"], "Not connected yet")
+        self.assertEqual(notice["title"], "Not Connected")
         self.assertEqual(notice["type"], "warning")
 
     def test_sign_in_twice_opens_the_same_page(self):

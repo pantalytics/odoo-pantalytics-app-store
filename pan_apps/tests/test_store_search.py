@@ -215,7 +215,7 @@ class TestStoreSearch(PanAppsCase):
             (
                 500,
                 {},
-                "Pantalytics could not do this right now. Try again in a few minutes.",
+                "Pantalytics is not available. Try again in a few minutes.",
             ),
         ):
             self.platform.answers[platform.SEARCH_PATH] = (code, answer)
@@ -260,7 +260,7 @@ class TestStoreSearch(PanAppsCase):
         )
         self._connect()
         answer = self.Link.with_user(user).search_store("queue")
-        self.assertEqual(answer["message"], "Ask an administrator to add apps.")
+        self.assertEqual(answer["message"], "Ask your administrator to add apps.")
         self.assertTrue(answer["final"])  # no Try again
         self.assertNotIn(platform.SEARCH_PATH, self.platform.paths())
 
@@ -385,7 +385,7 @@ class TestStoreInstall(PanAppsCase):
     def test_an_unreadable_plan_is_a_sentence(self):
         self._connect()
         self.platform.answers[platform.STORE_PLAN_PATH] = (200, {"plan": "no"})
-        with self.assertRaisesRegex(UserError, "cannot read"):
+        with self.assertRaisesRegex(UserError, "Unexpected answer"):
             self.Link.store_plan("queue_job")
 
     def test_a_bad_module_name_asks_nothing(self):
@@ -419,7 +419,7 @@ class TestStoreInstall(PanAppsCase):
             (
                 500,
                 {},
-                "Pantalytics could not do this right now. Try again in a few minutes.",
+                "Pantalytics is not available. Try again in a few minutes.",
             ),
         )
         for code, answer, sentence in cases:
@@ -445,7 +445,7 @@ class TestStoreInstall(PanAppsCase):
             self.assertNotIn("\u2014", sentence)
 
     def test_not_connected_or_a_copy_asks_nothing(self):
-        with self.assertRaisesRegex(UserError, "Connect this Odoo"):
+        with self.assertRaisesRegex(UserError, "Not connected"):
             self.Link.store_plan("queue_job")
         self._connect()
         self.params.set_param("database.is_neutralized", "1")
@@ -458,7 +458,7 @@ class TestStoreInstall(PanAppsCase):
         self._connect()
         answer = self.Link.store_install("queue_job", unreviewed_ok=True)
         self.assertTrue(answer["installing"])
-        self.assertIn("Installed", answer["message"])
+        self.assertIn("Odoo restarts", answer["message"])
         _m, path, body, key = self.platform.calls[-1]
         self.assertEqual(
             (path, body, key),
@@ -498,7 +498,7 @@ class TestStoreInstall(PanAppsCase):
         with (
             patch.object(Module, "update_list", autospec=True),
             patch.object(Module, "button_immediate_install") as install,
-            self.assertRaisesRegex(UserError, "still being added"),
+            self.assertRaisesRegex(UserError, "files are not ready"),
         ):
             self.Link.store_install("pan_no_such_module")
         install.assert_not_called()
@@ -518,7 +518,7 @@ class TestStoreInstall(PanAppsCase):
     def test_an_answer_that_says_neither_is_a_sentence(self):
         self._connect()
         self.platform.install_answer = {"status": "ok"}
-        with self.assertRaisesRegex(UserError, "cannot read"):
+        with self.assertRaisesRegex(UserError, "Unexpected answer"):
             self.Link.store_install("queue_job")
 
     def test_the_module_state_is_polled(self):

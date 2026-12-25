@@ -8,6 +8,7 @@ from . import (
     ir_module_module_listing,  # noqa: F401
     ir_module_module_self,  # noqa: F401
     link,  # noqa: F401
+    link_address,  # noqa: F401
     link_carried,  # noqa: F401
     link_github,  # noqa: F401
     link_sign_in,  # noqa: F401

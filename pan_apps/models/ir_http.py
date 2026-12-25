@@ -14,6 +14,8 @@ class IrHttp(models.AbstractModel):
 
     def session_info(self):
         info = super().session_info()
+        if request and request.session.uid:
+            self.env["pan.apps.link"]._see_address()
         if request and NOTICE_KEY in request.session:
             notice = request.session.pop(NOTICE_KEY)
             if isinstance(notice, dict) and notice.get("title"):

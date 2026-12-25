@@ -142,8 +142,7 @@ class TestNoAnswer(StoreCase):
         self.assertTrue(answer["installing"])
         self.assertEqual(
             answer["message"],
-            "Pantalytics is still adding the app. This page shows Installed "
-            "when it is done.",
+            "This takes a few minutes.",
         )
         self.assertIn("queue_job", self._pending())
 
@@ -256,7 +255,7 @@ class TestEveryStatusIsASentence(StoreCase):
             self.Link.store_plan("queue_job")
         self.assertEqual(
             caught.exception.args[0],
-            "The store is not available right now. Try again in a few minutes.",
+            "The store is not available. Try again in a few minutes.",
         )
 
     def test_a_busy_search_is_not_about_one_app(self):
@@ -337,8 +336,7 @@ class TestLocalInstall(StoreCase):
         install.assert_not_called()
         self.assertEqual(
             caught.exception.args[0],
-            "The app's code is still being added to this Odoo. Wait a few "
-            "minutes, then press Install again.",
+            "The app's files are not ready. Try again in a few minutes.",
         )
 
     def test_an_uninstallable_module_updates_the_list_first(self):
@@ -433,8 +431,7 @@ class TestContract(StoreCase):
             "status_failed": {
                 "state": "failed",
                 "pending": False,
-                "message": "The install did not finish: The server could not "
-                "add the app. Press Try again to start it again.",
+                "message": "The server could not add the app. Try again.",
             },
         }
         for name, state in expected.items():
@@ -471,10 +468,7 @@ class TestInstallState(StoreCase):
         self.assertEqual(self.Link.store_plan("queue_job")["adds"], [])
 
 
-FAILED = (
-    "The install did not finish: The repository could not be cloned. "
-    "Press Try again to start it again."
-)
+FAILED = "The repository could not be cloned. Try again."
 
 
 @tagged("post_install", "-at_install")
@@ -561,7 +555,7 @@ class TestInstallStatus(StoreCase):
         self.platform.status_answer = (200, {"state": "failed", "reason": 7})
         self.assertEqual(
             self.Link.store_install_state("queue_job")["message"],
-            "The install did not finish. Press Try again to start it again.",
+            "Try again.",
         )
 
     def test_attaching_keeps_installing_and_asks_every_30_seconds(self):

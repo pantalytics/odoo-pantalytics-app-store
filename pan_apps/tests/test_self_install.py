@@ -452,7 +452,7 @@ class TestSelfInstall(PanAppsCase):
     def test_a_copy_installs_nothing_itself(self):
         record = self._catalog()
         self.params.set_param("database.is_neutralized", True)
-        with self.assertRaisesRegex(UserError, "is a copy"):
+        with self.assertRaisesRegex(UserError, "staging database"):
             record.button_immediate_install()
         self.assertEqual(self.github.urls, [])
 
@@ -481,7 +481,7 @@ class TestSelfInstall(PanAppsCase):
         logger = "odoo.addons.pan_apps.models.ir_module_module_self"
         with (
             self.assertLogs(logger, "WARNING") as logs,
-            self.assertRaisesRegex(UserError, "other databases use the same") as caught,
+            self.assertRaisesRegex(UserError, "Other databases use the same") as caught,
         ):
             record.button_immediate_install()
         self.assertIn(self.root, str(caught.exception))
@@ -497,7 +497,7 @@ class TestSelfInstall(PanAppsCase):
         self.platform.apps = [_app(paid=True, source=source())]
         record = self._catalog()
         self._neighbour()
-        with self.assertRaisesRegex(UserError, "other databases"):
+        with self.assertRaisesRegex(UserError, "Other databases"):
             record.button_immediate_install()
         self.assertNotIn(platform.LINK_PREFIX + "/start", self.platform.paths())
 
@@ -507,7 +507,7 @@ class TestSelfInstall(PanAppsCase):
         self._neighbour()
         self.Module._cron_sync()
         self.assertEqual(record.pan_store_state, "failed")
-        self.assertIn("other databases", record.pan_store_error)
+        self.assertIn("Other databases", record.pan_store_error)
         self.assertEqual(self.github.urls, [])
         self.assertFalse(self._here("pan_style_pro_test"))
 
@@ -517,7 +517,7 @@ class TestSelfInstall(PanAppsCase):
         record.button_immediate_install()
         self._neighbour()
         self.Module._cron_sync()
-        self.assertIn("other databases", record.pan_store_error)
+        self.assertIn("Other databases", record.pan_store_error)
         self.assertFalse(os.path.isdir(self_install.python_dir(self.root, SERIES)))
 
     def test_update_is_refused_where_another_database_uses_the_data_dir(self):
@@ -527,7 +527,7 @@ class TestSelfInstall(PanAppsCase):
         self.assertTrue(record.pan_update_available)
         self._neighbour()
         before = self._disk()
-        with self.assertRaisesRegex(UserError, "other databases"):
+        with self.assertRaisesRegex(UserError, "Other databases"):
             record.action_pan_update()
         self.assertTrue(record.pan_update_available)
         self.assertFalse(record.pan_updating)
@@ -539,7 +539,7 @@ class TestSelfInstall(PanAppsCase):
         before = self._disk()
         record = self._catalog()
         self.assertEqual(record.pan_store_state, "failed")
-        self.assertIn("other databases", record.pan_store_error)
+        self.assertIn("Other databases", record.pan_store_error)
         self.assertTrue(record.pan_update_available)
         self.assertEqual(self.upgrades, [])
         self.assertEqual(self._disk(), before)
@@ -579,7 +579,7 @@ class TestSelfInstall(PanAppsCase):
         error = PermissionError(13, "Permission denied")
         with (
             patch.object(self_install, "filestore_databases", side_effect=error),
-            self.assertRaisesRegex(UserError, "cannot tell.*Permission denied"),
+            self.assertRaisesRegex(UserError, "Cannot check.*Permission denied"),
         ):
             record.button_immediate_install()
         self.assertEqual(self.github.urls, [])
@@ -794,7 +794,7 @@ class TestSelfInstall(PanAppsCase):
         self.platform.hosted = False
         link = self._connect()
         link.status = "invalid"
-        with self.assertRaisesRegex(RedirectWarning, "Connect this Odoo"):
+        with self.assertRaisesRegex(RedirectWarning, "Not connected"):
             record.button_immediate_install()
         self.Module._cron_sync()
         self.assertEqual(self.github.urls, [])
@@ -832,7 +832,7 @@ class TestSelfInstall(PanAppsCase):
         # the next sync's `hosted: false` puts it on its own path
         self.platform.answers[platform.INSTALL_PATH] = (409, {"status": "not_hosted"})
         record.pan_store_state = "available"
-        with self.assertRaisesRegex(UserError, "does not host this Odoo"):
+        with self.assertRaisesRegex(UserError, "not hosted by Pantalytics"):
             record.button_immediate_install()
         del self.platform.answers[platform.INSTALL_PATH]
         self.platform.answers[platform.STATE_PATH] = (
@@ -863,7 +863,9 @@ class TestSelfInstall(PanAppsCase):
             self_install.parse_repo("https://github.com/pantalytics/x.git"),
             ("pantalytics", "x"),
         )
-        with self.assertRaisesRegex(self_install.SelfInstallError, "takes no code"):
+        with self.assertRaisesRegex(
+            self_install.SelfInstallError, "is not a repository of"
+        ):
             self_install.parse_repo("https://github.com/someone/odoo-style-pro")
         self.platform.apps = [
             _app(source={**source(), "repo": "https://github.com/someone/x"})
@@ -924,7 +926,7 @@ class TestSelfInstall(PanAppsCase):
         self._activate(record)
         self.assertEqual(self.installs, [])
         self.assertEqual(record.pan_store_state, "installing")
-        self.assertIn("busy installing or updating another app", record.pan_store_error)
+        self.assertIn("Waiting for another install", record.pan_store_error)
         self.assertNotIn(other.name, record.pan_store_error)
         other.state = "uninstalled"
         self.Module._cron_sync()
@@ -1574,7 +1576,7 @@ class TestSelfInstall(PanAppsCase):
             self.Module._cron_sync()
             self.assertEqual(len(pip.commands), 1)
             self.assertEqual(record.pan_store_state, "installing")
-            self.assertIn("with pip", record.pan_store_error)
+            self.assertIn("Installing the Python packages", record.pan_store_error)
             self.assertEqual(self.github.urls, [])
             # 2. pip is done: its packages go to their folder, the .pth names it
             self.Module._cron_sync()
@@ -1596,7 +1598,7 @@ class TestSelfInstall(PanAppsCase):
             self.assertEqual(record.pan_store_state, "installing")
             self.assertEqual(
                 record.pan_store_error,
-                "Restart Odoo to finish installing Style Pro: its Python packages load at start.",
+                "Restart Odoo to finish installing Style Pro.",
             )
             # 3. this process did not start with them: it keeps waiting
             self.Module._cron_sync()
@@ -1655,7 +1657,7 @@ class TestSelfInstall(PanAppsCase):
             self.assertEqual(pip.runs, [])
             self.assertEqual(self.github.urls, [])
             self.assertEqual(record.pan_store_state, "failed")
-            self.assertIn("not a full lock", record.pan_store_error)
+            self.assertIn("not fully pinned", record.pan_store_error)
             self.assertEqual(self.Module._pan_queued(), {})
 
     def test_pip_failing_is_on_the_card(self):
@@ -1679,7 +1681,7 @@ class TestSelfInstall(PanAppsCase):
         with patch.object(self_install, "pip_available", return_value=False):
             self._activate(record)
         self.assertEqual(record.pan_store_state, "failed")
-        self.assertIn("pip is not installed", record.pan_store_error)
+        self.assertIn("Install pip for", record.pan_store_error)
 
     def test_without_user_site_packages_the_card_names_pythonpath(self):
         self._site()
@@ -1749,7 +1751,7 @@ class TestSelfInstall(PanAppsCase):
                 LOCK[1],
             ],
         )
-        self.assertIn("with pip", record.pan_store_error)
+        self.assertIn("Installing the Python packages", record.pan_store_error)
         union = self_install.parse_lock(requirements.splitlines())
         self.assertIn(
             self_install.lock_key(union),
@@ -2032,7 +2034,7 @@ class TestSelfInstall(PanAppsCase):
         with patch.object(self_install.subprocess, "Popen", pip):
             self._activate(record)
         self.assertEqual(pip.runs, [])  # not started twice
-        self.assertIn("with pip", record.pan_store_error)
+        self.assertIn("Installing the Python packages", record.pan_store_error)
         self.assertEqual(record.pan_store_state, "installing")
 
     def test_pan_apps_loading_leaves_sys_path_alone(self):

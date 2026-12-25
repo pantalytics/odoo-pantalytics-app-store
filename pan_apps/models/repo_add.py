@@ -27,16 +27,16 @@ from . import platform
 GITHUB_PREFIX = "https://github.com/"
 #: The door's refusals carry no sentence of their own; the route's do.
 REPO_REFUSALS = {
-    "bad_request": "Pantalytics could not read the request. Check the address and try again.",
-    "github_not_connected": "For a private repository, connect GitHub first: Settings, Pantalytics Apps.",
+    "bad_request": "Repository not added. Check the address.",
+    "github_not_connected": "Private repository: connect GitHub first.",
 }
 #: Why this Odoo may not add a repository: the state answer's `repo_add`.
 REPO_ADD_OFF = {
-    "not_hosted": "Pantalytics does not host this Odoo, so it cannot add a repository here.",
-    "no_version": "Pantalytics does not know this Odoo's version yet, so it cannot add a repository here.",
-    "staging": "This database is a copy. Add repositories on the production database.",
+    "not_hosted": "This Odoo instance is not hosted by Pantalytics.",
+    "no_version": "Odoo version unknown. Try again later.",
+    "staging": "This is a staging database. Add repositories on production.",
 }
-REPO_ADD_OFF_OTHER = "Pantalytics cannot add a repository to this Odoo."
+REPO_ADD_OFF_OTHER = "Repositories cannot be added to this Odoo instance."
 MAX_URL = 500
 
 
@@ -72,9 +72,9 @@ class PanAppsRepoAdd(models.TransientModel):
         state, url = Link.github_state()
         accounts = ", ".join(Link.github_accounts())
         note = (
-            _("GitHub connected as %s. Private repositories work too.", accounts)
+            _("GitHub: Connected as %s", accounts)
             if accounts
-            else _("GitHub connected. Private repositories work too.")
+            else _("GitHub: Connected")
         )
         for wizard in self:
             wizard.github_state = state or False
@@ -131,7 +131,7 @@ class PanAppsRepoAdd(models.TransientModel):
         ):
             raise UserError(
                 _(
-                    "That is not a GitHub address. Paste the address of the repository, starting with https://github.com/."
+                    "Not a GitHub repository. Enter an address that starts with https://github.com/."
                 )
             )
         return url
@@ -160,23 +160,24 @@ class PanAppsRepoAdd(models.TransientModel):
             raise UserError(
                 said.strip()
                 if isinstance(said, str) and said.strip()
-                else _(
-                    "Pantalytics sent an answer this Odoo cannot read. Try again in a minute."
-                )
+                else _("Unexpected answer. Try again in a minute.")
             )
         repo = answer.get("repo")
         repo = repo.strip() if isinstance(repo, str) and repo.strip() else url
         if repo.startswith(GITHUB_PREFIX):
             repo = repo[len(GITHUB_PREFIX) :].removesuffix(".git")
-        # The store learns the repository's apps; a failure here is kept
-        # on the link and does not undo what the platform did.
-        self.env["ir.module.module"]._pan_sync_guarded()
+        # Started: the server restarts this Odoo within a second, and any
+        # call made here first loses the answer to the person. The store is
+        # too busy to be read then anyway; the cron does it. Otherwise a
+        # failure is kept on the link and does not undo what was added.
+        if not answer.get("started"):
+            self.env["ir.module.module"]._pan_sync_guarded()
         return {
             "type": "ir.actions.client",
             "tag": "display_notification",
             "params": {
                 "type": "success",
-                "message": _("Added %s. Its apps are in Find More Apps.", repo),
+                "message": _("%s added. Its apps are in Find More Apps.", repo),
                 "next": {"type": "ir.actions.act_window_close"},
             },
         }
