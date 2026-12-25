@@ -93,15 +93,17 @@ class IrModuleModule(models.Model):
     pan_store_error = fields.Char(readonly=True, copy=False)
     pan_update_available = fields.Boolean(readonly=True, copy=False)
     pan_updating = fields.Boolean(readonly=True, copy=False)
-    # Where the app's code is, per series (the catalog's `source`), and
-    # whether it needs a plan.
-    # prefetch=False: a database that missed its -u lacks these columns, and
-    # every read of a module (Mail Pro reads installed_version) would fail.
+    # prefetch=False on every column added from here on, in this file and in
+    # ir_module_module_listing.py: a database that missed its -u lacks it, and
+    # every read of a module (Mail Pro reads installed_version, and so does
+    # finishing that upgrade) would fail. test_behind.py holds the list.
     #: A newer version of an app placed by hand on an Odoo that installs our
     #: apps itself: its folder is not ours to replace, so the card links to
     #: the releases instead of offering Update.
-    pan_newer_version = fields.Char(readonly=True, copy=False)
+    pan_newer_version = fields.Char(readonly=True, copy=False, prefetch=False)
     pan_releases_url = fields.Char(compute="_compute_pan_releases_url")
+    # Where the app's code is, per series (the catalog's `source`), and
+    # whether it needs a plan.
     pan_source = fields.Json(readonly=True, copy=False, prefetch=False)
     pan_paid = fields.Boolean(readonly=True, copy=False, prefetch=False)
     # Apps' side panel lists these under APPS; ours come first.

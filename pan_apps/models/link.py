@@ -205,8 +205,9 @@ class PanAppsLink(models.Model):
     device_token = fields.Char(groups="base.group_system", copy=False)
     #: The hash of the value the approval page's button brings back, and the
     #: value once it did (`take_confirm`). Neither: a platform from before it.
-    confirm_hash = fields.Char(groups="base.group_system", copy=False)
-    confirm = fields.Char(groups="base.group_system", copy=False)
+    #: prefetch=False: see ir_module_module.py.
+    confirm_hash = fields.Char(groups="base.group_system", copy=False, prefetch=False)
+    confirm = fields.Char(groups="base.group_system", copy=False, prefetch=False)
     staging = fields.Boolean(readonly=True, copy=False)
     valid_until = fields.Datetime(readonly=True, copy=False)
     entitlement_json = fields.Text(readonly=True, copy=False)
