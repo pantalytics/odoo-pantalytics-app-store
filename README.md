@@ -163,24 +163,42 @@ kanban. `tools/ci_test.sh` takes the Odoo image from the manifest's series.
 
 ## Release gate
 
-Every Pantalytics Odoo app runs the same check on its pull requests:
-`tools/release_gate.py`, through `.github/workflows/release-gate.yml`. A host
-can bring new code without upgrading the database, so a change must:
+Every Pantalytics Odoo app runs the same check on its pull requests, through
+`.github/workflows/release-gate.yml`. A host can bring new code without
+upgrading the database, and it upgrades next to a server that is in use. So
+the check does two things.
 
-1. raise the `version` of every module it touches;
-2. mark a new column on a model it does not define (`res.partner`,
-   `ir.module.module`) as `prefetch=False`, so an Odoo that missed the upgrade
-   keeps working. A field that already exists there: end its first line with
-   `# release-gate: existing column`. A higher version does not replace this:
-   with an ordinary column CloudPepper skips the upgrade, version or not;
-3. create a new column on such a model in a pre-migrate when it has a default
-   or a stored compute. Filling it during the upgrade fails as soon as a cron
-   writes the same rows.
+**It reads the change** (`tools/release_gate.py`):
 
-Each rule comes from an outage repeated on a CloudPepper test database
-(2026-12-25, `pantalytics/cloudpepper-upgrade-repro`). The gate does not see
-code that fails to load, or a view that breaks the upgrade: only a test that
-installs the app does.
+1. Raise the `version` of every module you touch, within the same Odoo series.
+   Do not rename or remove a module that databases still have.
+2. A new column on a model the module does not define (`res.partner`,
+   `ir.module.module`) is `prefetch=False`, so an Odoo that missed the upgrade
+   keeps working. A higher version does not replace this: with an ordinary
+   column CloudPepper skips the upgrade, version or not. A field that already
+   exists there: end its first line with `# release-gate: existing column`.
+3. A new column with a default or a stored compute is created in a pre-migrate,
+   on such a model, and on the module's own tables when it has a cron. Filling
+   it during the upgrade fails as soon as a cron writes the same rows.
+4. Cron records are in a `noupdate="1"` block. Rewriting a cron that is running
+   aborts the upgrade. To change one, use a migration.
+5. A migration is in a folder this upgrade runs: above the old version, up to
+   the new one.
+6. An existing field keeps its type. Add a new field and move the data.
+
+**It tries the release** (`tools/release_run.sh`, Odoo Community in Docker):
+the old version is installed, the new code starts on that database, and the
+upgrade runs while contacts are written and the module's crons are busy. Then
+it signs in and opens contacts, users, apps, settings and the module's own
+records. Sign-in and reading must work before the upgrade; everything must
+work after it. What stops working only in between is a warning: prefer adding
+a column in one release and using it in the next.
+
+Not covered: modules that need Odoo Enterprise or an app from a private
+repository (the check says so), errors that only a browser shows, and data
+that only a customer has.
+
+Each rule comes from an outage repeated on a test database (2026-12-25).
 
 In another app's repository:
 

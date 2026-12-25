@@ -96,6 +96,69 @@ class TestGate(unittest.TestCase):
             )
         self.assertEqual(self.errors(source, "19.0.1.0.2"), [])
 
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as file:
+            file.write(text)
+
+    def test_migration_that_never_runs(self):
+        self.write("pan_x/migrations/19.0.1.0.0/pre-migrate.py", "x_a = 1\n")
+        source = PARTNER + "    x_a = fields.Boolean(default=True, prefetch=False)\n"
+        found = " ".join(self.errors(source))
+        self.assertIn("never runs", found)
+        self.assertIn("pre-migrate", found)
+
+    def test_other_type(self):
+        for source in (PARTNER, MODEL.format("_name = 'pan.x'")):
+            with self.subTest(source):
+                self.commit("19.0.1.0.0", source + "    x_a = fields.Char()\n")
+                self.git("branch", "-f", "base")
+                for field in ("Integer()", "Char(translate=True)"):
+                    self.assertIn(
+                        "changes from Char",
+                        self.errors(source + f"    x_a = fields.{field}\n")[0],
+                    )
+
+    def test_series(self):
+        self.assertIn("series", self.errors(PARTNER + "    a = 1\n", "18.0.1.0.1")[0])
+
+    def test_short_version(self):
+        self.commit("2.15.5", PARTNER)
+        self.git("branch", "-f", "base")
+        self.assertEqual(self.errors(PARTNER + "    a = 1\n", "2.16.0"), [])
+        self.assertIn("go up", self.errors(PARTNER + "    a = 2\n", "2.14.9")[0])
+
+    def test_module_gone(self):
+        self.git("mv", "pan_x", "pan_y")
+        self.git("commit", "-qm", "c")
+        self.assertIn("gone or renamed", release_gate.check("base")[0][2])
+
+    def cron(self, attribute, source, version):
+        self.write(
+            "pan_x/data/cron.xml",
+            f"<odoo><data {attribute}><record id='c' model='ir.cron'/></data></odoo>",
+        )
+        manifest = "{'version': '%s', 'data': ['data/cron.xml']}" % version
+        self.write("pan_x/__manifest__.py", manifest)
+        self.write("pan_x/model.py", source)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "c")
+        return [message for _path, _line, message in release_gate.check("base")]
+
+    def test_cron(self):
+        found = self.cron("", PARTNER, "19.0.1.0.1")
+        self.assertIn('noupdate="1"', found[0])
+        self.assertEqual(self.cron("noupdate='1'", PARTNER, "19.0.1.0.2"), [])
+
+    def test_own_table_with_cron(self):
+        own = MODEL.format("_name = 'pan.x'") + "    a = fields.Char()\n"
+        self.cron("noupdate='1'", own, "19.0.1.0.1")
+        self.git("branch", "-f", "base")
+        filled = own + "    b = fields.Boolean(default=True)\n"
+        self.assertIn("pre-migrate", self.cron("noupdate='1'", filled, "19.0.1.0.2")[0])
+        plain = own + "    b = fields.Boolean()\n"
+        self.assertEqual(self.cron("noupdate='1'", plain, "19.0.1.0.3"), [])
+
     def test_own_model(self):
         self.assertEqual(
             self.errors(MODEL.format("_name = 'pan.x'") + "    a = fields.Char()\n"), []
