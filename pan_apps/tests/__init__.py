@@ -1,6 +1,7 @@
 from . import (
     test_address,  # noqa: F401
     test_apps_icon,  # noqa: F401
+    test_behind,  # noqa: F401
     test_busy,  # noqa: F401
     test_carried,  # noqa: F401
     test_checking,  # noqa: F401
