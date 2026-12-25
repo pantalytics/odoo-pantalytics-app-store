@@ -198,7 +198,7 @@ class PanAppsLinkGithub(models.Model):
                 "type": "ir.actions.client",
                 "tag": "display_notification",
                 "params": {
-                    "title": _("GitHub is not ready yet"),
+                    "title": _("GitHub Not Ready"),
                     "message": _("Pantalytics did not answer. Try again in a minute."),
                     "type": "warning",
                     "sticky": False,

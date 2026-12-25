@@ -126,6 +126,15 @@ your Odoo version. No names, no addresses, no data from your database.
 It is how we count installs that come straight from GitHub. Turn off
 Anonymous Usage in Settings, Pantalytics Apps.
 
+**Moving your Odoo.** After a restore on another server or address, open
+Settings, Apps and press Connect: the connection moves to the new address.
+Until then the restored database is not connected, and the Odoo it came
+from stays as it was. A restored database tells Pantalytics the address it
+runs at, and so does Disconnect.
+
+**An app you placed yourself.** `pan_apps` only updates folders it placed.
+For another one the card links to the new version.
+
 ## Layout
 
 | Path | What it is |

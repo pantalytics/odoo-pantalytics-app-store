@@ -508,7 +508,7 @@ class TestRepoAddGithub(PersonCase):
         arch = self.env["pan.apps.repo.add"].get_views([(False, "form")])["views"][
             "form"
         ]["arch"]
-        self.assertIn("For a private repository, connect GitHub first.", arch)
+        self.assertIn("GitHub: Not Connected", arch)
 
     def test_github_not_connected_says_where_it_is_now(self):
         """The platform's own sentence may still name Preferences."""
@@ -525,5 +525,5 @@ class TestRepoAddGithub(PersonCase):
             self._wizard(self.ann).action_add()
         self.assertEqual(
             str(caught.exception.args[0]),
-            "For a private repository, connect GitHub first: Settings, Pantalytics Apps.",
+            "Private repository: connect GitHub first.",
         )

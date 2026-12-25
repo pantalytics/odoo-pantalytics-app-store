@@ -107,6 +107,8 @@ class TestContract(PanAppsCase):
         self._answer(platform.LINK_PREFIX + "/start", self.c["link_start"]["answer"])
         self.Link.action_connect()
         poll = self.c["link_poll"]
+        # The approval page's button brought it, as its hash said.
+        self.Link.take_confirm(poll["request"]["confirm"])
         self._answer(platform.LINK_PREFIX + "/poll", poll["answers"]["linked"])
         self._answer(platform.HEARTBEAT_PATH, self.c["heartbeat"]["answer"])
         self._answer(platform.STATE_PATH, self.c["state"]["answer_hosted"])

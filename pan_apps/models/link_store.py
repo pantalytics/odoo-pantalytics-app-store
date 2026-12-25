@@ -39,33 +39,28 @@ MAX_ITEMS = 200
 
 #: The store's refusals, as Find More Apps says them. The rest is REFUSALS.
 STORE_REFUSALS = {
-    "store_gone": "This app is no longer in the store. Search again.",
-    "store_confirm": "This app is unreviewed. Tick the box to confirm, then press Install.",
-    "store_plan": "This app cannot be installed on this Odoo. Press Install again to see why.",
-    "bad_request": "Pantalytics could not read the request. Reload the page and try again.",
-    "limited": "Too many installs in the last hour. Try again later.",
-    "busy": "An install is already under way on this Odoo. Wait for it to finish.",
+    "store_gone": "App no longer available. Search again.",
+    "store_confirm": "Unreviewed app. Tick the box, then press Install.",
+    "store_plan": "Not available for this Odoo instance. Press Install to see why.",
+    "bad_request": "Request failed. Reload the page and try again.",
+    "limited": "Hourly install limit reached. Try again later.",
+    "busy": "Another install is running. Try again when it is done.",
 }
-UNREADABLE = "Pantalytics sent an answer this Odoo cannot read. Try again in a minute."
+UNREADABLE = "Unexpected answer. Try again in a minute."
 #: Refusals of the install that a fresh plan answers: the screen shows the
 #: plan again instead of an error, with this sentence.
 REPLAN = {
-    "store_plan": "What this app needs has changed. Check it again, then press Install.",
-    "store_confirm": "This app is unreviewed. Tick the box to confirm, then press Install.",
-    "store_gone": "This app is no longer in the store. Search again.",
+    "store_plan": "Requirements changed. Check them, then press Install.",
+    "store_confirm": "Unreviewed app. Tick the box, then press Install.",
+    "store_gone": "App no longer available. Search again.",
 }
 #: While a module is Installing, ask the platform how it goes at most this
 #: often (seconds).
 STATUS_EVERY = 30
 #: At most this much of the platform's reason of a failure reaches the screen.
 MAX_REASON = 300
-INSTALLING = (
-    "Installing. Odoo restarts while the app is added, which takes a few "
-    "minutes. This page shows Installed when it is done."
-)
-STILL_ADDING = (
-    "Pantalytics is still adding the app. This page shows Installed when it is done."
-)
+INSTALLING = "Odoo restarts. This takes a few minutes."
+STILL_ADDING = "This takes a few minutes."
 
 
 def _text(value):
@@ -270,16 +265,12 @@ class PanAppsLinkStore(models.Model):
             record = Module.search([("name", "=", module)], limit=1)
         if not record:
             raise UserError(
-                _(
-                    "The app's code is still being added to this Odoo. Wait a "
-                    "few minutes, then press Install again."
-                )
+                _("The app's files are not ready. Try again in a few minutes.")
             )
         if record.state == "uninstallable":
             raise UserError(
                 _(
-                    "Odoo says the module %s cannot be installed on this Odoo. "
-                    "Mail support@pantalytics.com.",
+                    "%s cannot be installed on this Odoo instance. Mail support@pantalytics.com.",
                     module,
                 )
             )
@@ -387,10 +378,10 @@ class PanAppsLinkStore(models.Model):
         reason = _text(answer.get("reason"))[:MAX_REASON].rstrip(" .")
         if reason:
             return _(
-                "The install did not finish: %s. Press Try again to start it again.",
+                "%s. Try again.",
                 reason,
             )
-        return _("The install did not finish. Press Try again to start it again.")
+        return _("Try again.")
 
     @api.model
     def store_module_state(self, module):

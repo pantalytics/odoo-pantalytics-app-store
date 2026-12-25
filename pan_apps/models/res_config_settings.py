@@ -38,15 +38,20 @@ class ResConfigSettings(models.TransientModel):
     @api.depends("company_id")
     def _compute_pan_apps_link(self):
         Link = self.env["pan.apps.link"]
-        connected = Link.current().is_connected()
+        link = Link.current()
+        connected = link.is_connected()
         # Only once connected, and only where the platform adds
         # repositories (as Add from GitHub): before that the row has nothing
         # of its own to offer, and a second way to connect reads as a
         # second thing to do.
         github_shown = connected and Link.repo_add_state() == "on"
-        workspace = (
-            Link.workspace_name() or _("Connected") if connected else _("Not Connected")
-        )
+        if not connected:
+            workspace = _("Not Connected")
+        elif link.checking():
+            # The word Mail Pro has for the same state.
+            workspace = _("Checking")
+        else:
+            workspace = Link.workspace_name() or _("Connected")
         for settings in self:
             settings.pan_apps_connected = connected
             settings.pan_apps_workspace = workspace
@@ -95,7 +100,7 @@ class ResConfigSettings(models.TransientModel):
         Pantalytics could not be told, the one sentence why, on the screen
         the reload brings (a notification before a full reload is lost)."""
         link = self.env["pan.apps.link"].current()
-        link.action_disconnect()
+        link.with_user(self.env.user).action_disconnect()
         if link.last_error:
             remember_notice(_("Disconnected"), link.last_error, "warning")
         return {"type": "ir.actions.client", "tag": "reload"}
