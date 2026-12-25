@@ -49,15 +49,12 @@ class TestGate(unittest.TestCase):
         )
 
     def test_column_on_shared_model(self):
-        self.assertIn(
-            "prefetch=False", self.errors(PARTNER + "    x_a = fields.Char()\n")[0]
-        )
-        self.assertIn(
-            "prefetch=False",
-            self.errors(PARTNER + "    x_a = fields.Char(compute='_c', store=True)\n")[
-                0
-            ],
-        )
+        for field in ("fields.Char()", "fields.Char(compute='_c', store=True)"):
+            with self.subTest(field):
+                self.assertIn(
+                    "prefetch=False",
+                    " ".join(self.errors(PARTNER + f"    x_a = {field}\n")),
+                )
 
     def test_allowed(self):
         for field in (
@@ -70,6 +67,34 @@ class TestGate(unittest.TestCase):
         ):
             with self.subTest(field):
                 self.assertEqual(self.errors(PARTNER + f"    {field}\n"), [])
+
+    def test_other_spellings(self):
+        for source in (
+            PARTNER.replace(
+                "import fields, models", "import models\nfrom odoo.fields import Char"
+            )
+            + "    x_a = Char()\n",
+            PARTNER + "    x_a: object = fields.Char()\n",
+            PARTNER.replace("\n\n\nclass", "\n\nM = 'res.partner'\n\n\nclass").replace(
+                "_inherit = 'res.partner'", "_inherit = M"
+            )
+            + "    x_a = fields.Char()\n",
+            MODEL.format("_name = 'x.mixin'")
+            + "    x_a = fields.Char()\n\n\nclass R(models.Model):\n"
+            "    _name = 'res.partner'\n    _inherit = ['res.partner', 'x.mixin']\n",
+        ):
+            with self.subTest(source):
+                self.assertIn("prefetch=False", self.errors(source)[0])
+
+    def test_filled_column(self):
+        source = PARTNER + "    x_a = fields.Boolean(default=True, prefetch=False)\n"
+        self.assertIn("pre-migrate", self.errors(source)[0])
+        os.makedirs("pan_x/migrations/19.0.1.0.1")
+        with open("pan_x/migrations/19.0.1.0.1/pre-migrate.py", "w") as file:
+            file.write(
+                "SQL = 'ALTER TABLE res_partner ADD COLUMN IF NOT EXISTS x_a boolean'\n"
+            )
+        self.assertEqual(self.errors(source, "19.0.1.0.2"), [])
 
     def test_own_model(self):
         self.assertEqual(
