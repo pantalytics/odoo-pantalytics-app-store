@@ -2,12 +2,14 @@
 """New code on a database that missed its -u keeps working (25-12-2026: two
 test servers got 19.0.1.25.1 without it, and mail stopped coming in)."""
 
+from odoo.models import MAGIC_COLUMNS
 from odoo.tests import TransactionCase, tagged
 
 #: The columns of 19.0.1.23.1, which every database that can get this version
 #: has. A new one is not added here: it gets prefetch=False.
 KNOWN = {
     "ir.module.module": {
+        "module_type",  # Odoo's own; we add a choice
         "pan_store_key",
         "pan_store_state",
         "pan_store_error",
@@ -63,6 +65,7 @@ class TestBehind(TransactionCase):
                     and field.store
                     and field.column_type
                     and name not in known
+                    and name not in MAGIC_COLUMNS
                 ):
                     with self.subTest(field=f"{model}.{name}"):
                         self.assertFalse(field.prefetch)
