@@ -63,6 +63,12 @@ install="-i"
 server_url=""
 if [[ "$mode" != fresh ]]; then
   base_ref="${BASE_REF:-origin/$series}"
+  if [[ "$mode" == behind ]] && git -C "$here" diff --quiet "$base_ref" -- pan_apps; then
+    # Right after a release the app is the release: no code to run ahead of it.
+    # Any change to the app without a new version still fails in behind.py.
+    echo "behind: pan_apps is the same as on $base_ref, nothing to try"
+    exit 0
+  fi
   base="$(mktemp -d)"
   trap 'cleanup; rm -rf "$base"' EXIT
   git -C "$here" archive "$base_ref" pan_apps | tar -x -C "$base"

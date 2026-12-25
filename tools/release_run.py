@@ -343,7 +343,10 @@ class Screen:
         self.expect(".o_main_navbar")
 
     def contacts(self):
-        self.page.goto(f"{self.url}/odoo/action-base.action_partner_form")
+        self.page.goto(f"{self.url}/odoo/contacts")
+        self.expect(".o_main_navbar")
+        if "/action-" in self.page.url or not self.page.url.endswith("/contacts"):
+            self.page.goto(f"{self.url}/odoo/action-base.action_partner_form")
         self.expect(".o_kanban_view, .o_list_view")
 
     def new_contact(self):
