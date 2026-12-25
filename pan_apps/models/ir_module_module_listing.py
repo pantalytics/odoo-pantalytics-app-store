@@ -68,7 +68,9 @@ class IrModuleModule(models.Model):
     pan_price = fields.Char("Price", readonly=True, copy=False)
     pan_plan = fields.Char("Plan", readonly=True, copy=False)
     pan_usage = fields.Char("Usage", readonly=True, copy=False)
-    pan_manage_url = fields.Char("Manage Plan", readonly=True, copy=False)
+    pan_manage_url = fields.Char(
+        "Manage Plan", readonly=True, copy=False, prefetch=False
+    )
     pan_page_html = fields.Html(
         compute="_compute_pan_page_html", sanitize=False, readonly=True
     )
