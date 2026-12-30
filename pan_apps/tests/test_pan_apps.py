@@ -345,6 +345,33 @@ class TestPanApps(PanAppsCase):
         self.assertEqual(record.pan_store_state, "available")
         self.assertEqual(record.module_type, "pantalytics")
 
+    def test_an_app_that_is_not_here_yet_sits_in_its_own_category(self):
+        def store(**over):
+            self.Module._pan_apply_store({"apps": [_app(**over)]}, catalog=True)
+            return self._record().category_id
+
+        field_service = self.env.ref("base.module_category_services_field_service")
+        self.assertEqual(store(category="Services/Field Service"), field_service)
+        self.assertEqual(field_service.parent_id.name, "Services")
+        # Moves when the store says so, and stays when it says nothing usable.
+        services = self.env.ref("base.module_category_services")
+        self.assertEqual(store(category="Services"), services)
+        for unread in (None, "", "/", ["Sales"], 3):
+            self.assertEqual(store(category=unread), services)
+
+    def test_the_same_category_again_writes_nothing(self):
+        # Odoo's own Sign category has no parent, so its path never matches
+        # the manifest's: compare the category, not the path.
+        apps = {"apps": [_app(category="Sales/Sign")]}
+        self.Module._pan_apply_store(apps, catalog=True)
+        record = self._record()
+        self.assertEqual(
+            record.category_id, self.env.ref("base.module_category_sales_sign")
+        )
+        with patch.object(type(self.Module), "write") as write:
+            self.Module._pan_apply_store(apps, catalog=True)
+        write.assert_not_called()
+
     def test_the_catalog_is_read_once_an_hour(self):
         self.Module._cron_sync()
         self.Module._cron_sync()
