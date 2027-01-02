@@ -37,6 +37,7 @@ from datetime import timedelta
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
+from odoo.modules.db import create_categories
 from odoo.modules.module import Manifest
 
 from . import platform
@@ -338,7 +339,19 @@ class IrModuleModule(models.Model):
             "website": "https://pantalytics.com",
             "application": True,
             "license": "Other proprietary",
+            **self._pan_category(app.get("category")),
         }
+
+    @api.model
+    def _pan_category(self, path):
+        """Where Apps files an app that is not here yet: the category Odoo
+        itself makes of the manifest's path ("Services/Field Service") once
+        the code is here. A platform that sends none leaves it where it is."""
+        parts = path.split("/") if isinstance(path, str) else []
+        parts = [part.strip()[:64] for part in parts[:3]]
+        if not parts or not all(parts):
+            return {}
+        return {"category_id": create_categories(self.env.cr, parts)}
 
     @api.model
     def _pan_sync_guarded(self):
